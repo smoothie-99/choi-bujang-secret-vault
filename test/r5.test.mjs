@@ -55,3 +55,11 @@ test('first attack check reads public data.json without credentials', async () =
     globalThis.fetch = originalFetch;
   }
 });
+
+test('deployment identity preserves later stage and rejects invalid stages', () => {
+  assert.equal(deploymentIdentity(env, { ...config, step: 2 }).step, 2);
+  assert.equal(deploymentIdentity(env, { ...config, step: 12 }).step, 12);
+  for (const step of [0, 13, 2.5, '2']) {
+    assert.throws(() => deploymentIdentity(env, { ...config, step }));
+  }
+});
