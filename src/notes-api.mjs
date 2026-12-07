@@ -1,0 +1,96 @@
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createLoginVerifier } from './verify-login.mjs';
+
+const config = JSON.parse(readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+let verifyLogin;
+
+function validNote(body) {
+  return body && typeof body === 'object' && !Array.isArray(body)
+    && typeof body.title === 'string' && body.title.trim().length > 0 && body.title.length <= 200
+    && typeof body.body === 'string' && body.body.length <= 10000;
+}
+const toNote = row => ({ id: row.id, title: row.title, body: row.content });
+
+export async function handleNotes(request, response, single) {
+  response.setHeader('Cache-Control', 'no-store');
+  const authorization = request.headers?.authorization;
+  if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
+    return response.status(401).json({ error: 'UNAUTHORIZED' });
+  }
+  try {
+    const base = new URL(process.env.SUPABASE_URL || '');
+    const key = process.env.SUPABASE_SECRET_KEY;
+    if (base.protocol !== 'https:' || !/^[a-z0-9-]+\.supabase\.co$/i.test(base.hostname)
+        || base.username || base.password || base.port || base.pathname !== '/'
+        || base.search || base.hash || !key || !key.startsWith('sb_secret_')
+        || base.origin + '/auth/v1' !== config.identityProvider.issuer) {
+      return response.status(503).json({ error: 'NOTES_NOT_CONFIGURED' });
+    }
+    verifyLogin ??= createLoginVerifier({ config, supabaseSecretKey: key });
+    const identity = await verifyLogin(authorization);
+    if (!identity) return response.status(401).json({ error: 'UNAUTHORIZED' });
+
+    const method = request.method;
+    const allowed = single ? ['GET', 'PUT', 'DELETE'] : ['GET', 'POST'];
+    if (!allowed.includes(method)) {
+      response.setHeader('Allow', allowed.join(', '));
+      return response.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+    }
+    const id = single ? request.query?.id : undefined;
+    if (single && (typeof id !== 'string' || !UUID.test(id))) {
+      return response.status(400).json({ error: 'INVALID_ID' });
+    }
+    let input = request.body;
+    if (method === 'POST' || method === 'PUT') {
+      if (typeof input === 'string') {
+        try { input = JSON.parse(input); } catch { return response.status(400).json({ error: 'INVALID_NOTE' }); }
+      }
+      if (!validNote(input)) return response.status(400).json({ error: 'INVALID_NOTE' });
+    }
+
+    const url = new URL('/rest/v1/notes', base);
+    url.searchParams.set('select', 'id,title,content');
+    const headers = { apikey: key, Accept: 'application/json' };
+    const options = { method: 'GET', headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) };
+    if (single) {
+      // Deliberate stage-3 training gap: object-level owner authorization is deferred to stage 4.
+      url.searchParams.set('id', 'eq.' + id);
+    } else if (method === 'GET') {
+      url.searchParams.set('owner_id', 'eq.' + identity.userId);
+      url.searchParams.set('order', 'created_at.asc,id.asc');
+    }
+
+    if (method === 'POST') {
+      const newId = input.id === undefined ? randomUUID() : input.id;
+      if (typeof newId !== 'string' || !UUID.test(newId)) return response.status(400).json({ error: 'INVALID_ID' });
+      options.method = 'POST';
+      options.body = JSON.stringify({ id: newId, title: input.title, content: input.body, owner_id: identity.userId });
+    } else if (method === 'PUT') {
+      options.method = 'PATCH';
+      options.body = JSON.stringify({ title: input.title, content: input.body });
+    } else if (method === 'DELETE') {
+      options.method = 'DELETE';
+    }
+    if (method !== 'GET') headers.Prefer = 'return=representation';
+    if (options.body) headers['Content-Type'] = 'application/json';
+    const upstream = await fetch(url, options);
+    if (upstream.status === 409) return response.status(409).json({ error: 'NOTE_CONFLICT' });
+    if (!upstream.ok) return response.status(502).json({ error: 'NOTES_UNAVAILABLE' });
+    const rows = await upstream.json();
+    if (!Array.isArray(rows)) return response.status(502).json({ error: 'NOTES_UNAVAILABLE' });
+    if (single && rows.length === 0) return response.status(404).json({ error: 'NOTE_NOT_FOUND' });
+    if (method === 'POST') {
+      if (rows.length !== 1 || !UUID.test(rows[0]?.id ?? '')) return response.status(502).json({ error: 'NOTES_UNAVAILABLE' });
+      return response.status(201).json({ id: rows[0].id });
+    }
+    if (method === 'DELETE') return response.status(200).json({ id, deleted: true });
+    if (rows.some(row => !UUID.test(row?.id ?? '') || typeof row.title !== 'string' || typeof row.content !== 'string')) {
+      return response.status(502).json({ error: 'NOTES_UNAVAILABLE' });
+    }
+    return response.status(200).json(single ? toNote(rows[0]) : rows.map(toNote));
+  } catch {
+    return response.status(503).json({ error: 'NOTES_UNAVAILABLE' });
+  }
+}

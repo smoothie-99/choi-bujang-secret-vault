@@ -22,6 +22,9 @@
     button:disabled { opacity: .55; cursor: wait; }
     [hidden] { display: none !important; }
     #auth-message { color: #ffd0b8; }
+    textarea { font: inherit; padding: 12px; color: inherit; background: #1a2a3d; border: 1px solid #51667c; border-radius: 8px; }
+    .actions { display: flex; gap: 8px; margin-top: 12px; }
+    #note-form { margin-top: 24px; }
   </style>
 </head>
 <body>
@@ -29,7 +32,7 @@
     <div class="eyebrow">BYTE BACK · 3단계 로그인 실습</div>
     <h1>점령된 자료실</h1>
     <p>자료는 서버 API를 통해 학습용 DB에서 읽습니다. 아래 기록은 모두 실습용 가상 자료입니다.</p>
-    <div class="notice">제작 2: 서버에서 로그인 토큰을 검증합니다. 메모 소유자별 접근 통제는 4단계에서 적용합니다.</div>
+    <div class="notice">제작 3: 인증된 계정으로 메모를 관리합니다. 개별 메모 소유자 검사는 아직 적용되지 않았습니다. 가상 자료만 사용하세요.</div>
     <p id="auth-message" role="status" aria-live="polite">로그인 상태 확인 중입니다.</p>
     <form id="login" hidden>
       <label for="email">이메일</label>
@@ -41,6 +44,15 @@
     <section id="signed-in" hidden>
       <p id="account"></p>
       <button id="logout" type="button">로그아웃</button>
+      <form id="note-form">
+        <label for="note-title">메모 제목</label>
+        <input id="note-title" maxlength="200" required>
+        <label for="note-body">메모 본문</label>
+        <textarea id="note-body" maxlength="10000" rows="4" required></textarea>
+        <button id="save-note" type="submit">메모 추가</button>
+        <button id="cancel-edit" type="button" hidden>수정 취소</button>
+      </form>
+      <p id="note-message" role="status" aria-live="polite"></p>
       <ul id="notes" aria-live="polite"></ul>
     </section>
   </main>
@@ -56,6 +68,44 @@
     let generation = 0;
     let controller;
     let client;
+    let activeSession;
+    let editingId;
+    const noteForm = document.querySelector('#note-form');
+    const noteTitle = document.querySelector('#note-title');
+    const noteBody = document.querySelector('#note-body');
+    const noteMessage = document.querySelector('#note-message');
+    const save = document.querySelector('#save-note');
+    const cancel = document.querySelector('#cancel-edit');
+    function resetEditor() {
+      editingId = undefined;
+      noteForm.reset();
+      save.textContent = '메모 추가';
+      cancel.hidden = true;
+    }
+    cancel.addEventListener('click', resetEditor);
+    async function noteRequest(path, method, body, session = activeSession) {
+      if (!session) throw new Error('로그인이 필요합니다.');
+      const headers = { Authorization: 'Bearer ' + session.access_token };
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const response = await fetch(path, { method, headers, cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body) });
+      if (!response.ok) throw new Error('요청 실패 (HTTP ' + response.status + ')');
+      return response.json();
+    }
+    noteForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const session = activeSession;
+      const id = editingId;
+      save.disabled = true;
+      try {
+        await noteRequest(id ? '/api/notes/' + encodeURIComponent(id) : '/api/notes', id ? 'PUT' : 'POST', { title: noteTitle.value, body: noteBody.value }, session);
+        if (activeSession?.user.id !== session?.user.id) return;
+        resetEditor();
+        await render(activeSession);
+        noteMessage.textContent = id ? '메모를 수정했습니다.' : '메모를 추가했습니다.';
+      } catch (error) {
+        if (activeSession?.user.id === session?.user.id) noteMessage.textContent = error.message;
+      } finally { save.disabled = false; }
+    });
     try {
       client = window.supabase.createClient(
         'https://xgzwxexghxcgwhjdcygn.supabase.co',
@@ -68,6 +118,8 @@
 
     async function render(session) {
       const current = ++generation;
+      if (activeSession?.user.id !== session?.user.id || !session) { resetEditor(); noteMessage.textContent = ''; }
+      activeSession = session;
       controller?.abort();
       list.replaceChildren();
       form.hidden = Boolean(session);
@@ -84,15 +136,50 @@
         });
         if (!response.ok) throw new Error('서버 자료를 읽을 수 없습니다.');
         const data = await response.json();
-        if (!Array.isArray(data.notes)) throw new Error('자료 형식이 맞지 않습니다.');
+        if (!Array.isArray(data)) throw new Error('자료 형식이 맞지 않습니다.');
         if (current !== generation) return;
-        list.replaceChildren(...data.notes.map(note => {
+        list.replaceChildren(...data.map(note => {
           const item = document.createElement('li');
           const title = document.createElement('strong');
           const content = document.createElement('span');
           title.textContent = note.title;
-          content.textContent = note.content;
-          item.append(title, content);
+          content.textContent = note.body;
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.textContent = '수정';
+          edit.addEventListener('click', async () => {
+            const session = activeSession;
+            try {
+              const detail = await noteRequest('/api/notes/' + encodeURIComponent(note.id), 'GET', undefined, session);
+              if (activeSession?.user.id !== session?.user.id) return;
+              editingId = detail.id;
+              noteTitle.value = detail.title;
+              noteBody.value = detail.body;
+              save.textContent = '수정 저장';
+              cancel.hidden = false;
+              noteTitle.focus();
+            } catch (error) { if (activeSession?.user.id === session?.user.id) noteMessage.textContent = error.message; }
+          });
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = '삭제';
+          remove.addEventListener('click', async () => {
+            if (!window.confirm('이 가상 메모를 삭제할까요?')) return;
+            const session = activeSession;
+            remove.disabled = true;
+            try {
+              await noteRequest('/api/notes/' + encodeURIComponent(note.id), 'DELETE', undefined, session);
+              if (activeSession?.user.id !== session?.user.id) return;
+              if (editingId === note.id) resetEditor();
+              await render(activeSession);
+              noteMessage.textContent = '메모를 삭제했습니다.';
+            } catch (error) { if (activeSession?.user.id === session?.user.id) noteMessage.textContent = error.message; }
+            finally { remove.disabled = false; }
+          });
+          actions.append(edit, remove);
+          item.append(title, content, actions);
           return item;
         }));
       } catch {
