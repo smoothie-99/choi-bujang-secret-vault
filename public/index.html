@@ -16,36 +16,126 @@
     li { border: 1px solid #51667c; border-radius: 14px; padding: 17px 19px; background: #1a2a3d; }
     strong { display: block; font-size: 18px; margin-bottom: 5px; }
     li span { color: #bfd0e5; }
+      form { display: grid; gap: 10px; max-width: 440px; }
+    input, button { font: inherit; padding: 12px; border: 1px solid #51667c; border-radius: 8px; color: inherit; background: #1a2a3d; }
+    button { cursor: pointer; background: #225da5; }
+    button:disabled { opacity: .55; cursor: wait; }
+    [hidden] { display: none !important; }
+    #auth-message { color: #ffd0b8; }
   </style>
 </head>
 <body>
   <main>
-    <div class="eyebrow">BYTE BACK · 2단계 자료 분리</div>
+    <div class="eyebrow">BYTE BACK · 3단계 로그인 실습</div>
     <h1>점령된 자료실</h1>
     <p>자료는 서버 API를 통해 학습용 DB에서 읽습니다. 아래 기록은 모두 실습용 가상 자료입니다.</p>
-    <div class="notice">정적 파일에서 자료를 제거했지만 서버 API에는 아직 사용자 인증이 없습니다. 로그인하지 않은 방문자도 가상 자료를 읽을 수 있습니다.</div>
-    <ul id="notes" aria-live="polite"><li>가상 자료를 불러오는 중입니다.</li></ul>
+    <div class="notice">제작 1: 로그인 화면을 적용합니다. 서버 API 인증은 아직 적용되지 않았으며 제작 2에서 연결합니다.</div>
+    <p id="auth-message" role="status" aria-live="polite">로그인 상태 확인 중입니다.</p>
+    <form id="login" hidden>
+      <label for="email">이메일</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">비밀번호</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="submit">로그인</button>
+    </form>
+    <section id="signed-in" hidden>
+      <p id="account"></p>
+      <button id="logout" type="button">로그아웃</button>
+      <ul id="notes" aria-live="polite"></ul>
+    </section>
   </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
   <script type="module">
+    const form = document.querySelector('#login');
+    const section = document.querySelector('#signed-in');
     const list = document.querySelector('#notes');
+    const message = document.querySelector('#auth-message');
+    const password = document.querySelector('#password');
+    const loginButton = form.querySelector('button');
+    const logout = document.querySelector('#logout');
+    let generation = 0;
+    let controller;
+    let client;
     try {
-      const response = await fetch('/api/notes', { cache: 'no-store' });
-      if (!response.ok) throw new Error('서버 자료를 읽을 수 없습니다.');
-      const data = await response.json();
-      if (!Array.isArray(data.notes)) throw new Error('자료 형식이 맞지 않습니다.');
-      list.replaceChildren(...data.notes.map(note => {
-        const item = document.createElement('li');
-        const title = document.createElement('strong');
-        const content = document.createElement('span');
-        title.textContent = note.title;
-        content.textContent = note.content;
-        item.append(title, content);
-        return item;
-      }));
-    } catch (error) {
-      const item = document.createElement('li');
-      item.textContent = error.message;
-      list.replaceChildren(item);
+      client = window.supabase.createClient(
+        'https://xgzwxexghxcgwhjdcygn.supabase.co',
+        'sb_publishable_PjuTQdTtAElZaLsgQ6APEw_jrq6mF7e',
+        { auth: { detectSessionInUrl: false } }
+      );
+    } catch {
+      message.textContent = '로그인 SDK를 불러오지 못했습니다. 네트워크를 확인하고 새로고침하세요.';
+    }
+
+    async function render(session) {
+      const current = ++generation;
+      controller?.abort();
+      list.replaceChildren();
+      form.hidden = Boolean(session);
+      section.hidden = !session;
+      document.querySelector('#account').textContent = session ? '로그인: ' + (session.user.email || '') : '';
+      message.textContent = session ? '로그인되었습니다.' : '이메일과 비밀번호로 로그인하세요.';
+      if (!session) return;
+      controller = new AbortController();
+      try {
+        const response = await fetch('/api/notes', {
+          cache: 'no-store',
+          headers: { Authorization: 'Bearer ' + session.access_token },
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error('서버 자료를 읽을 수 없습니다.');
+        const data = await response.json();
+        if (!Array.isArray(data.notes)) throw new Error('자료 형식이 맞지 않습니다.');
+        if (current !== generation) return;
+        list.replaceChildren(...data.notes.map(note => {
+          const item = document.createElement('li');
+          const title = document.createElement('strong');
+          const content = document.createElement('span');
+          title.textContent = note.title;
+          content.textContent = note.content;
+          item.append(title, content);
+          return item;
+        }));
+      } catch {
+        if (current === generation) message.textContent = '서버 자료를 읽을 수 없습니다.';
+      }
+    }
+
+    if (client) {
+      client.auth.onAuthStateChange((_event, session) => {
+        void render(session);
+      });
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        loginButton.disabled = true;
+        message.textContent = '로그인 중입니다.';
+        try {
+          const { error } = await client.auth.signInWithPassword({
+            email: document.querySelector('#email').value.trim(),
+            password: password.value
+          });
+          if (error) message.textContent = '로그인 실패: ' + (error.code === 'invalid_credentials'
+            ? '이메일 또는 비밀번호가 올바르지 않습니다.'
+            : error.code === 'email_not_confirmed' ? '이메일 확인이 필요합니다.'
+            : error.code === 'over_request_rate_limit' ? '요청이 너무 많습니다. 잠시 후 다시 시도하세요.'
+            : '인증 서비스에서 요청을 처리하지 못했습니다.');
+        } catch {
+          message.textContent = '로그인 실패: 네트워크 연결을 확인하세요.';
+        } finally {
+          password.value = '';
+          loginButton.disabled = false;
+        }
+      });
+      logout.addEventListener('click', async () => {
+        logout.disabled = true;
+        try {
+          const { error } = await client.auth.signOut({ scope: 'local' });
+          if (error) message.textContent = '로그아웃 처리에 실패했습니다. 다시 시도하세요.';
+        } catch {
+          message.textContent = '로그아웃 요청에 실패했습니다.';
+        } finally {
+          logout.disabled = false;
+        }
+      });
     }
   </script>
 </body>
