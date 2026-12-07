@@ -91,3 +91,29 @@ test('step two records actual response status and counts without note bodies', a
     globalThis.fetch = originalFetch;
   }
 });
+
+test('step three checks anonymous routes and records only safe observations', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const calls = [];
+    const repoUrl = 'https://github.com/student-a/aleph-defense';
+    globalThis.fetch = async (url, init) => {
+      const path = new URL(url).pathname;
+      calls.push([path, init.method || 'GET']);
+      if (path.startsWith('/api/notes')) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      if (path === '/data.json') return new Response(null, { status: 404 });
+      if (path === '/aleph.json') return Response.json({ step: 3, repoUrl });
+      return new Response('<html>TEST_ONLY</html>', { headers: { 'x-content-type-options': 'nosniff' } });
+    };
+    const result = await runAttackChecks({ ...config, step: 3, repoUrl });
+    assert.equal(result.length, 10);
+    assert.ok(result.slice(0, 6).every(item => item.observed.includes('401') && item.observed.includes('자료 미반환')));
+    assert.ok(calls.some(([path, method]) => path.startsWith('/api/notes/') && method === 'DELETE'));
+    assert.ok(!JSON.stringify(result).includes('TEST_ONLY'));
+    globalThis.fetch = async () => new Response('HTML', { status: 401 });
+    const invalid = await runAttackChecks({ ...config, step: 3, repoUrl });
+    assert.match(invalid[0].observed, /미확인/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
