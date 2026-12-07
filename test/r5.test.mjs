@@ -117,3 +117,27 @@ test('step three checks anonymous routes and records only safe observations', as
     globalThis.fetch = originalFetch;
   }
 });
+
+test('step four checks stage metadata without inventing authenticated results', async () => {
+  const originalFetch = globalThis.fetch;
+  const previous = process.env.ALEPH_ANON_KEY;
+  delete process.env.ALEPH_ANON_KEY;
+  try {
+    const repoUrl = 'https://github.com/student-a/aleph-defense';
+    globalThis.fetch = async url => {
+      const path = new URL(url).pathname;
+      if (path.startsWith('/api/notes')) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      if (path === '/data.json') return new Response(null, { status: 404 });
+      if (path === '/aleph.json') return Response.json({ step: 4, repoUrl });
+      return new Response('HTML', { headers: { 'x-content-type-options': 'nosniff' } });
+    };
+    const result = await runAttackChecks({ ...config, step: 4, repoUrl });
+    assert.equal(result.length, 10);
+    assert.match(result.find(item => item.attackId === 'deployment_identity').observed, /일치$/u);
+    assert.ok(!result.some(item => item.attackId === 'anon_direct_data_api'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.ALEPH_ANON_KEY;
+    else process.env.ALEPH_ANON_KEY = previous;
+  }
+});

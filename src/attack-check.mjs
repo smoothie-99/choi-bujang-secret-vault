@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,7 +13,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
-  if (config.step === 3) return checkStepThree(app, config);
+  if (config.step === 3 || config.step === 4) return checkStepThree(app, config);
   if (config.step === 2) return checkStepTwo(app, config);
   const response = await fetch(new URL('/data.json', app), {
     redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -115,10 +115,10 @@ async function checkStepThree(app, config) {
     const data = response.ok ? await json(response) : null;
     return 'HTTP ' + response.status + '; ' + (Array.isArray(data?.notes) ? '정적 메모 ' + data.notes.length + '건' : '정적 자료 제거 여부 미확인');
   });
-  await check('deployment_identity', 'HTTP 200 및 단계 3, 저장소 일치', '/aleph.json', async response => {
+  await check('deployment_identity', 'HTTP 200 및 단계 ' + config.step + ', 저장소 일치', '/aleph.json', async response => {
     const data = response.ok ? await json(response) : null;
     return 'HTTP ' + response.status + '; 단계 및 저장소 ' +
-      (data?.step === 3 && data?.repoUrl === config.repoUrl ? '일치' : '미확인 또는 불일치');
+      (data?.step === config.step && data?.repoUrl === config.repoUrl ? '일치' : '미확인 또는 불일치');
   });
   await check('response_nosniff', '첫 화면 HTTP 200 및 nosniff 헤더', '/', async response =>
     'HTTP ' + response.status + '; nosniff ' +
@@ -128,5 +128,31 @@ async function checkStepThree(app, config) {
     const html = await response.text();
     return 'HTTP ' + response.status + '; 서버 전용 키 패턴 ' + (/sb_secret_[A-Za-z0-9_-]{12,}/u.test(html) ? '발견' : '미발견');
   });
+  // Only an explicitly supplied public legacy anon key is accepted here.
+  // Never use a server key or forward a credential to the application URL.
+  if (config.step === 4 && process.env.ALEPH_ANON_KEY) {
+    const key = process.env.ALEPH_ANON_KEY;
+    let observed = '공개 anon 키 또는 발급자 설정 불일치; 미확인';
+    try {
+      const issuer = new URL(config.identityProvider.issuer);
+      const parts = key.split('.');
+      const claims = parts.length === 3 ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) : null;
+      if (issuer.protocol === 'https:' && /^[a-z0-9-]+\.supabase\.co$/i.test(issuer.hostname)
+          && issuer.pathname === '/auth/v1' && !issuer.username && !issuer.password && !issuer.port
+          && !issuer.search && !issuer.hash && claims?.role === 'anon'
+          && claims.ref === issuer.hostname.split('.')[0]) {
+        const response = await fetch(new URL('/rest/v1/notes?select=id', issuer.origin), {
+          headers: { apikey: key, Authorization: 'Bearer ' + key },
+          redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+        });
+        const data = await json(response);
+        const denied = [401, 403].includes(response.status) && data?.code === '42501';
+        observed = 'HTTP ' + response.status + '; ' + (denied ? '42501 테이블 권한 거부 확인' : '테이블 권한 거부 미확인 또는 불일치');
+      }
+    } catch {
+      observed = '요청 또는 응답 검사 실패; 성공 여부 미확인';
+    }
+    results.push({ attackId: 'anon_direct_data_api', expected: 'anon 직접 조회는 401 또는 403 및 42501', observed });
+  }
   return results;
 }
