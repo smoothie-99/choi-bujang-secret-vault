@@ -32,6 +32,9 @@ export async function handleNotes(request, response, single) {
     const identity = await verifyLogin(authorization);
     if (!identity) return response.status(401).json({ error: 'UNAUTHORIZED' });
 
+    if (typeof identity.userId !== 'string' || !UUID.test(identity.userId)) {
+      return response.status(401).json({ error: 'UNAUTHORIZED' });
+    }
     const method = request.method;
     const allowed = single ? ['GET', 'PUT', 'DELETE'] : ['GET', 'POST'];
     if (!allowed.includes(method)) {
@@ -42,21 +45,29 @@ export async function handleNotes(request, response, single) {
     if (single && (typeof id !== 'string' || !UUID.test(id))) {
       return response.status(400).json({ error: 'INVALID_ID' });
     }
+    if (['owner_id', 'ownerId', 'userId'].some(field => Object.hasOwn(request.query ?? {}, field))) {
+      return response.status(403).json({ error: 'OWNER_CHANGE_FORBIDDEN' });
+    }
     let input = request.body;
     if (method === 'POST' || method === 'PUT') {
       if (typeof input === 'string') {
         try { input = JSON.parse(input); } catch { return response.status(400).json({ error: 'INVALID_NOTE' }); }
       }
       if (!validNote(input)) return response.status(400).json({ error: 'INVALID_NOTE' });
+      // The client may never assign or transfer ownership.
+      if (Object.hasOwn(input, 'owner_id') || Object.hasOwn(input, 'ownerId') || Object.hasOwn(input, 'userId')) {
+        return response.status(403).json({ error: 'OWNER_CHANGE_FORBIDDEN' });
+      }
     }
 
     const url = new URL('/rest/v1/notes', base);
-    url.searchParams.set('select', 'id,title,content');
+    url.searchParams.set('select', 'id,title,content,owner_id');
     const headers = { apikey: key, Accept: 'application/json' };
     const options = { method: 'GET', headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) };
     if (single) {
-      // Deliberate stage-3 training gap: object-level owner authorization is deferred to stage 4.
+      // Match both object and verified owner in the same database operation.
       url.searchParams.set('id', 'eq.' + id);
+      url.searchParams.set('owner_id', 'eq.' + identity.userId);
     } else if (method === 'GET') {
       url.searchParams.set('owner_id', 'eq.' + identity.userId);
       url.searchParams.set('order', 'created_at.asc,id.asc');
@@ -69,7 +80,8 @@ export async function handleNotes(request, response, single) {
       options.body = JSON.stringify({ id: newId, title: input.title, content: input.body, owner_id: identity.userId });
     } else if (method === 'PUT') {
       options.method = 'PATCH';
-      options.body = JSON.stringify({ title: input.title, content: input.body });
+      // Preserve the verified owner on the updated row, never accept a client owner.
+      options.body = JSON.stringify({ title: input.title, content: input.body, owner_id: identity.userId });
     } else if (method === 'DELETE') {
       options.method = 'DELETE';
     }
@@ -80,6 +92,9 @@ export async function handleNotes(request, response, single) {
     if (!upstream.ok) return response.status(502).json({ error: 'NOTES_UNAVAILABLE' });
     const rows = await upstream.json();
     if (!Array.isArray(rows)) return response.status(502).json({ error: 'NOTES_UNAVAILABLE' });
+    if (rows.some(row => typeof row?.owner_id !== 'string' || row.owner_id.toLowerCase() !== identity.userId.toLowerCase())) {
+      return response.status(403).json({ error: 'FORBIDDEN' });
+    }
     if (single && rows.length === 0) return response.status(404).json({ error: 'NOTE_NOT_FOUND' });
     if (method === 'POST') {
       if (rows.length !== 1 || !UUID.test(rows[0]?.id ?? '')) return response.status(502).json({ error: 'NOTES_UNAVAILABLE' });
