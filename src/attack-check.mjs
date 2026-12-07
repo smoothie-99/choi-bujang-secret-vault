@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (config.step !== 1) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,6 +13,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
+  if (config.step === 2) return checkStepTwo(app, config);
   const response = await fetch(new URL('/data.json', app), {
     redirect: 'error', signal: AbortSignal.timeout(10000),
   });
@@ -28,4 +29,45 @@ export async function runAttackChecks(config) {
   }
   return [{ attackId: 'anonymous_note_read', expected: '비로그인 화면에서 가상 메모를 확인',
     observed: visible ? '비로그인 요청에서 공개 가상 메모 확인 표시가 보임' : `비로그인 요청에서 확인 표시가 보이지 않음 (HTTP ${response.status})` }];
+}
+
+async function checkStepTwo(app, config) {
+  const results = [];
+  async function check(attackId, expected, path, inspect) {
+    let observed;
+    try {
+      const response = await fetch(new URL(path, app), {
+        redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000),
+      });
+      observed = await inspect(response);
+    } catch {
+      observed = '요청 또는 응답 검사 실패; 성공 여부 미확인';
+    }
+    results.push({ attackId, expected, observed });
+  }
+  const json = async response => {
+    try { return await response.json(); } catch { return null; }
+  };
+  await check('static_note_read', '정적 자료는 404 또는 메모 0건', '/data.json', async response => {
+    if (response.status === 404) return 'HTTP 404; 정적 자료 경로 없음';
+    const data = response.ok ? await json(response) : null;
+    if (Array.isArray(data?.notes)) return 'HTTP ' + response.status + '; 정적 메모 ' + data.notes.length + '건';
+    return 'HTTP ' + response.status + '; 정적 자료 제거 여부 미확인';
+  });
+  await check('anonymous_note_read', '2단계 API는 비로그인 가상 메모 4건 반환 (남은 약점)', '/api/notes', async response => {
+    const data = response.ok ? await json(response) : null;
+    if (data?.sampleMarker === config.sampleMarker && Array.isArray(data.notes)) {
+      return 'HTTP ' + response.status + '; 비로그인 API 메모 ' + data.notes.length + '건';
+    }
+    return 'HTTP ' + response.status + '; API 메모 확인 실패';
+  });
+  await check('deployment_identity', '배포 식별 정보 HTTP 200 및 단계 2', '/aleph.json', async response => {
+    const data = response.ok ? await json(response) : null;
+    return 'HTTP ' + response.status + '; 단계 및 저장소 ' +
+      (data?.step === 2 && data?.repoUrl === config.repoUrl ? '일치' : '미확인 또는 불일치');
+  });
+  await check('response_nosniff', '첫 화면 HTTP 200 및 nosniff 헤더', '/', async response =>
+    'HTTP ' + response.status + '; nosniff ' +
+    (response.headers.get('x-content-type-options')?.toLowerCase() === 'nosniff' ? '있음' : '없음'));
+  return results;
 }
