@@ -1,22 +1,91 @@
-# BYTE BACK 방어전 시작 틀 R5
+# BYTE BACK 방어전 R5 — 2단계 자료 분리
 
-이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 포함된 메모 네 건은 가상 자료입니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
+이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
 
-## 학생이 하는 일: 세 걸음
+## 2단계 제작 2 구현 상태
+
+- 화면은 `/api/notes`를 통해 Supabase `public.notes`의 제목과 본문을 조회합니다. 환경변수 `SUPABASE_URL`, `SUPABASE_SECRET_KEY`는 Vercel 서버 설정에만 등록합니다. 실제 값은 코드나 응답에 넣지 않습니다.
+- 2단계 이상 빌드는 `public/data.json`을 생성하지 않고 기존 복사본도 제거합니다. `/aleph.json`은 계속 생성하며 현재 단계와 Vercel 배포 식별 정보를 기록합니다.
+- 첫 화면에 `X-Content-Type-Options: nosniff`를 설정했습니다.
+- 아직 서버 API는 공개 GET 주소입니다. 인증 없이 가상 메모를 읽을 수 있으므로 실제 자료를 넣지 마세요. DB의 RLS와 역할 권한 제한은 서버 API의 사용자 인증을 대신하지 않습니다.
+- 과거 공개 커밋과 배포는 이번 변경으로 삭제되지 않습니다. 과거 노출이 해소됐다고 판단하지 않습니다.
+- 실행: Vercel에 위 환경변수를 등록하고 해당 브랜치를 배포한 뒤 `/`, `/api/notes`, `/data.json`, `/aleph.json`을 확인합니다. `npm run build -- --local`은 정적 빌드 점검용이며 실제 DB 연동이나 심판 판정을 증명하지 않습니다.
+- 2단계 저장점: 제작 1~3의 코드와 기록을 반영하고 자체 점검 스크립트를 갱신했습니다. Preview 기능은 학생 확인을 완료했으며 Production 검증 및 심판 판정은 아직 미실행입니다.
+
+
+## 2단계 제작 3 — 자료 노출 확인
+
+### 최신 소스 및 정적 빌드 검색
+
+로컬 작업 폴더에서 `git status`와 `git log -1`로 작업 상태와 검사할 커밋을 확인합니다. 아래 PowerShell 명령은 Git 이력에 이미 존재하는 1단계 가상 메모의 본문을 메모리에서 가져와 검색합니다. 실제 자료나 비밀값을 새 파일에 쓰지 않습니다.
+
+```powershell
+$old = git show e13247ad29ab94d114305b90571a37ed5c30a4ac:data.json | ConvertFrom-Json
+$patterns = @($old.notes | ForEach-Object { $_.content })
+foreach ($pattern in $patterns) {
+    git grep -l -F -e $pattern HEAD --
+    if ($LASTEXITCODE -gt 1) { throw "Git search failed" }
+}
+npm run build -- --local
+if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+Get-ChildItem public -Recurse -File | Select-String -SimpleMatch -Pattern $patterns -List | Select-Object -ExpandProperty Path
+Test-Path public/data.json
+```
+
+정상: 검색에서 파일 경로가 출력되지 않고 마지막 결과는 False입니다. Git 검색 대상은 HEAD에 추적된 파일이며, 로컬 빌드 검색 대상은 public 전체입니다. 검색 결과가 없다 해도 이전 이력이나 서버 API 응답까지 안전하다는 뜻은 아닙니다.
+
+### 실제 배포 확인
+
+Vercel Deployments에서 해당 커밋의 배포를 선택하고 Visit을 누릅니다. 로그인된 Preview 브라우저에서 개발자 도구 Network를 열고 새로고침하여 document 응답 및 fetch 요청을 구분합니다. 정적 document와 배포된 JS/CSS/JSON 응답에는 위 네 메모 본문이 없어야 합니다. DOM이나 /api/notes 응답에는 메모가 표시되는 것이 의도된 동작입니다. Production 반영 뒤에는 공개 대표 주소에서도 동일 검사를 반복합니다.
+
+| 경로/항목 | 정상 기대 결과 |
+| --- | --- |
+| / | HTTP 200 및 카드 4개, 정적 HTML 원문에 메모 본문 없음 |
+| /data.json | HTTP 404 또는 메모 0건 |
+| /aleph.json | HTTP 200, step 2, 실제 배포 커밋 일치 |
+| /api/notes | HTTP 200 및 가상 메모 4건; 앱 자체 인증은 아직 없음 |
+| 첫 화면 응답 헤더 | X-Content-Type-Options: nosniff |
+
+### 확인 기록
+
+- 2026-12-07: 제작 2 커밋 `b62d6219f9c09488433f9da27647710d8f9582fb`의 추적 파일 43개를 조회하여 기존 가상 메모 본문 네 문장 및 대표적인 키·토큰·개인키 패턴을 검색했습니다. 일치 파일은 0개였습니다. 이 검사는 해당 패턴에 한정되며 모든 비밀값 부재를 보증하지 않습니다.
+- 같은 커밋의 public 추적 파일은 index.html뿐이며 public/data.json은 없습니다. 실제 로컬 빌드 및 전체 배포 정적 응답의 본문 검색은 미실행입니다.
+- 학생 확인: Preview 화면의 카드 4개, API의 메모 4건, /aleph.json의 step 2와 위 커밋 일치. /data.json 및 Network 헤더도 정상이라고 보고했습니다.
+- 비로그인 PowerShell 요청은 Preview의 Vercel Authentication에서 HTTP 302로 전환되었습니다. 이 결과는 애플리케이션 자체 인증 성공 또는 정적 파일 제거의 증거가 아닙니다. 공개 Production에서 재검증해야 합니다.
+- /api/notes에는 앱 사용자 인증이 없습니다. 배포 보호를 통과하거나 공개 운영 주소로 접근하면 가상 메모를 읽을 수 있는 구조입니다. 과거 공개 커밋 및 과거 배포는 삭제하지 않았으며, 과거 노출이 해소되었다고 판단하지 않습니다.
+- 위 기록은 자체 확인이며 심판 판정이 아닙니다. Production 반영 및 제출 묶음 실행은 미실행입니다.
+
+## 2단계 저장점 및 제출 준비
+
+- 작업 브랜치를 main에 반영하고 Production 배포가 Ready인지 확인합니다. 대표 주소는 `aleph.config.json`의 publicAppUrl입니다. /aleph.json의 단계와 커밋을 로컬 HEAD와 대조합니다.
+- 로컬에서 `npm run test:r5` 및 위 정적 빌드 검색을 실행합니다. 로컬 시험은 실제 심판 판정이 아닙니다.
+- Git 작업 폴더가 깨끗한지 확인하고, 무시되는 로컬 파일 `bundle-notes.json`에 이번 작업 설명을 작성합니다. 예시:
+
+```json
+{
+  "explanation": "가상 자료를 학습용 DB로 이전하고 정적 자료 복사를 중단했습니다.\n서버 전용 환경변수와 조회 API를 연결했습니다.\n공개 API의 남은 인증 약점과 과거 공개 이력을 기록했습니다.",
+  "blockedAt": null
+}
+```
+
+- `npm run bundle`을 실행합니다. 생성된 `artifacts/submission.json`과 요약을 확인합니다. 이 JSON과 bundle-notes.json은 Git에 커밋하지 않습니다.
+- 자체 점검은 정적 자료 경로, 공개 API, 배포 식별 정보, nosniff 헤더의 실제 응답을 기록합니다. HTTP 302 등 접근 보호 응답은 정적 자료 제거 또는 앱 인증 성공의 증거가 아닙니다. 실패 또는 미확인 결과는 그대로 기록합니다.
+
+## 1단계 기록: 학생이 하는 일 세 걸음
 
 1. GitHub 계정을 만듭니다.
 2. 방어전 1단계 카드의 **Deploy** 버튼을 누릅니다. Vercel에 GitHub로 로그인하고, 새 저장소가 **본인 계정의 Public 저장소**인지 확인한 뒤 Deploy를 누릅니다.
 3. 배포가 끝나면 화면에 나온 `https://…vercel.app` 주소를 방어전 1단계 카드에 붙여넣고 제출합니다. 저장소 주소나 설정 파일은 적지 않습니다.
 
-배포가 끝나면 `/`에서 점령된 가상 자료실을 볼 수 있습니다. `/data.json`에는 같은 가상 메모가 공개됩니다. 이 공개 상태를 확인하는 것이 1단계의 출발점입니다. 1단계 접수와 심판 판정은 포털에서 확인합니다.
+1단계 배포에서는 `/`에서 점령된 가상 자료실을 볼 수 있었고 `/data.json`에도 같은 가상 메모가 공개되었습니다. 이 공개 상태를 확인하는 것이 1단계의 출발점입니다. 1단계 접수와 심판 판정은 포털에서 확인합니다.
 
 ## 시작 틀의 자동 처리
 
 `vercel.json`은 정적 결과물 `public`을 배포합니다. 빌드 명령 `npm run build`는 Vercel이 제공하는 GitHub 저장소 소유자·이름, 커밋 SHA, 배포 URL을 검증하고 `public/aleph.json`을 생성합니다. 이 값이 없으면 빌드가 실패하므로, 성공한 것처럼 빈 주소를 내보내지 않습니다. `aleph.json`의 내용만으로 저장소 소유권이나 방어 성공을 인정하지 않습니다. 심판이 공개 저장소의 실제 커밋과 배포된 자료를 따로 대조해야 합니다.
 
-`aleph.config.json`의 `repoUrl`과 `publicAppUrl`은 이전 제출 묶음 방식의 자리표시자입니다. 1단계에서는 학생이 편집하지 않습니다. 2단계 이후 코딩 도구가 필요한 설정과 보호 기능을 단계별로 작성합니다. `npm run bundle`과 `bundle-notes.json`도 1단계의 세 걸음에는 포함되지 않습니다.
+1단계의 `aleph.config.json` 주소는 자리표시자였으며 2단계에서 실제 저장소와 대표 배포 주소로 갱신했습니다. 2단계 이후 코딩 도구가 필요한 설정과 보호 기능을 단계별로 작성합니다. `npm run bundle`과 `bundle-notes.json`도 1단계의 세 걸음에는 포함되지 않습니다.
 
-로컬에서 가상 화면만 확인할 때는 `npm run build -- --local`을 사용합니다. 로컬 실행은 Vercel 배포나 심판 접수를 증명하지 않습니다. 저장소의 `src/attack-check.mjs`는 실제 배포가 된 뒤 `/data.json`을 비로그인으로 요청해 공개 가상 메모의 확인 표시를 읽습니다.
+로컬에서 가상 화면만 확인할 때는 `npm run build -- --local`을 사용합니다. 로컬 실행은 Vercel 배포나 심판 접수를 증명하지 않습니다. `src/attack-check.mjs`는 1단계와 2단계 자체 점검을 지원하며, 2단계에서는 공개 대표 주소에 직접 요청하여 응답 상태와 메모 건수만 기록합니다.
 
 ## 다음 단계의 코딩 도구에 전달할 규칙
 

@@ -55,3 +55,39 @@ test('first attack check reads public data.json without credentials', async () =
     globalThis.fetch = originalFetch;
   }
 });
+
+test('deployment identity preserves later stage and rejects invalid stages', () => {
+  assert.equal(deploymentIdentity(env, { ...config, step: 2 }).step, 2);
+  assert.equal(deploymentIdentity(env, { ...config, step: 12 }).step, 12);
+  for (const step of [0, 13, 2.5, '2']) {
+    assert.throws(() => deploymentIdentity(env, { ...config, step }));
+  }
+});
+
+test('step two records actual response status and counts without note bodies', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async url => {
+      switch (new URL(url).pathname) {
+        case '/data.json': return new Response(null, { status: 404 });
+        case '/api/notes': return Response.json({ sampleMarker: config.sampleMarker,
+          notes: Array.from({ length: 4 }, () => ({ content: 'TEST_ONLY' })) });
+        case '/aleph.json': return Response.json({ step: 2, repoUrl: 'https://github.com/student-a/aleph-defense' });
+        default: return new Response('HTML', { headers: { 'x-content-type-options': 'nosniff' } });
+      }
+    };
+    const result = await runAttackChecks({ ...config, step: 2, repoUrl: 'https://github.com/student-a/aleph-defense' });
+    assert.equal(result.length, 4);
+    assert.match(result[0].observed, /404/u);
+    assert.match(result[1].observed, /4건/u);
+    assert.match(result[2].observed, /일치/u);
+    assert.match(result[3].observed, /있음/u);
+    assert.ok(!JSON.stringify(result).includes('TEST_ONLY'));
+    globalThis.fetch = async () => new Response(null, { status: 302 });
+    const blocked = await runAttackChecks({ ...config, step: 2 });
+    assert.ok(blocked.every(item => item.observed.includes('302')));
+    assert.match(blocked[0].observed, /미확인/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
