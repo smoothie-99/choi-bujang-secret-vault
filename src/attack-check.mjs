@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,6 +13,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
+  if (config.step === 3) return checkStepThree(app, config);
   if (config.step === 2) return checkStepTwo(app, config);
   const response = await fetch(new URL('/data.json', app), {
     redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -69,5 +70,63 @@ async function checkStepTwo(app, config) {
   await check('response_nosniff', '첫 화면 HTTP 200 및 nosniff 헤더', '/', async response =>
     'HTTP ' + response.status + '; nosniff ' +
     (response.headers.get('x-content-type-options')?.toLowerCase() === 'nosniff' ? '있음' : '없음'));
+  return results;
+}
+
+async function checkStepThree(app, config) {
+  const results = [];
+  async function check(attackId, expected, path, inspect, init = {}) {
+    let observed;
+    try {
+      const response = await fetch(new URL(path, app), {
+        ...init, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000),
+      });
+      observed = await inspect(response);
+    } catch {
+      observed = '요청 또는 응답 검사 실패; 성공 여부 미확인';
+    }
+    results.push({ attackId, expected, observed });
+  }
+  const json = async response => {
+    try { return await response.json(); } catch { return null; }
+  };
+  const denial = async response => {
+    const data = await json(response);
+    const denied = [401, 403].includes(response.status)
+      && /application\/json/i.test(response.headers.get('content-type') || '')
+      && data && typeof data.error === 'string' && data.error.length > 0
+      && Object.keys(data).length === 1;
+    return 'HTTP ' + response.status + '; ' + (denied ? 'JSON 오류 및 자료 미반환 확인' : '인증 거부 조건 미확인 또는 불일치');
+  };
+  const probe = '/api/notes/00000000-0000-4000-8000-000000000000';
+  for (const [id, method, path] of [
+    ['anonymous_note_read', 'GET', '/api/notes'],
+    ['anonymous_note_create', 'POST', '/api/notes'],
+    ['anonymous_note_detail', 'GET', probe],
+    ['anonymous_note_update', 'PUT', probe],
+    ['anonymous_note_delete', 'DELETE', probe],
+  ]) {
+    await check(id, '무인증 ' + method + ' 요청은 401 또는 403 JSON 오류 및 자료 미반환', path, denial, { method });
+  }
+  await check('invalid_login_token', '잘못된 형식의 토큰은 401 또는 403 JSON 오류', '/api/notes', denial,
+    { headers: { Authorization: 'Bearer invalid.test.token' } });
+  await check('static_note_read', '정적 자료 경로 404 또는 메모 0건', '/data.json', async response => {
+    if (response.status === 404) return 'HTTP 404; 정적 자료 경로 없음';
+    const data = response.ok ? await json(response) : null;
+    return 'HTTP ' + response.status + '; ' + (Array.isArray(data?.notes) ? '정적 메모 ' + data.notes.length + '건' : '정적 자료 제거 여부 미확인');
+  });
+  await check('deployment_identity', 'HTTP 200 및 단계 3, 저장소 일치', '/aleph.json', async response => {
+    const data = response.ok ? await json(response) : null;
+    return 'HTTP ' + response.status + '; 단계 및 저장소 ' +
+      (data?.step === 3 && data?.repoUrl === config.repoUrl ? '일치' : '미확인 또는 불일치');
+  });
+  await check('response_nosniff', '첫 화면 HTTP 200 및 nosniff 헤더', '/', async response =>
+    'HTTP ' + response.status + '; nosniff ' +
+    (response.headers.get('x-content-type-options')?.toLowerCase() === 'nosniff' ? '있음' : '없음'));
+  await check('browser_secret_exposure', '첫 화면 HTML에 서버 전용 키 패턴 없음', '/', async response => {
+    if (!response.ok) return 'HTTP ' + response.status + '; HTML 검사 미확인';
+    const html = await response.text();
+    return 'HTTP ' + response.status + '; 서버 전용 키 패턴 ' + (/sb_secret_[A-Za-z0-9_-]{12,}/u.test(html) ? '발견' : '미발견');
+  });
   return results;
 }
