@@ -141,3 +141,99 @@ test('step four checks stage metadata without inventing authenticated results', 
     else process.env.ALEPH_ANON_KEY = previous;
   }
 });
+
+test('step five verifies configured origin and reports public key bonus honestly', async () => {
+  const originalFetch = globalThis.fetch;
+  const previous = process.env.ALEPH_ANON_KEY;
+  const repoUrl = 'https://github.com/student-a/aleph-defense';
+  const origin = 'https://test-project.supabase.co';
+  const cfg = { ...config, step: 5, repoUrl, identityProvider: { issuer: origin + '/auth/v1' },
+    originalApiUrl: origin + '/rest/v1/notes' };
+  const payload = Buffer.from(JSON.stringify({ role: 'anon', ref: 'test-project' })).toString('base64url');
+  const fixtureKey = ['fixture', payload, 'fixture'].join('.');
+  process.env.ALEPH_ANON_KEY = fixtureKey;
+  let originCalls = 0;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const u = new URL(url);
+      if (u.origin === origin) {
+        originCalls++;
+        assert.equal(u.pathname, '/rest/v1/notes');
+        assert.equal(u.searchParams.get('select'), 'id');
+        assert.equal(init.headers.apikey, fixtureKey);
+        assert.equal(init.redirect, 'error');
+        return Response.json({ code: '42501' }, { status: 403 });
+      }
+      if (u.pathname.startsWith('/api/notes')) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      if (u.pathname === '/data.json') return new Response(null, { status: 404 });
+      if (u.pathname === '/aleph.json') return Response.json({ step: 5, repoUrl });
+      return new Response('HTML ' + 'sb_publishable_' + 'fixture', { headers: { 'x-content-type-options': 'nosniff' } });
+    };
+    const result = await runAttackChecks(cfg);
+    assert.equal(result.length, 12);
+    assert.equal(originCalls, 1);
+    assert.match(result.find(item => item.attackId === 'anon_direct_data_api').observed, /403; 42501 테이블 권한 거부 확인/u);
+    assert.match(result.find(item => item.attackId === 'browser_public_key_exposure').observed, /미충족/u);
+    assert.ok(!JSON.stringify(result).includes(fixtureKey));
+    const mismatch = await runAttackChecks({ ...cfg, originalApiUrl: origin + '/rest/v1/other' });
+    assert.equal(originCalls, 1);
+    assert.match(mismatch.find(item => item.attackId === 'anon_direct_data_api').observed, /미확인/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.ALEPH_ANON_KEY;
+    else process.env.ALEPH_ANON_KEY = previous;
+  }
+});
+
+test('server auth rejects cross-origin and missing refresh before upstream', async () => {
+  const { createAuthHandler } = await import('../src/auth-api.mjs');
+  const config = JSON.parse((await import('node:fs')).readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
+  const handler = createAuthHandler({ env: { SUPABASE_URL: config.identityProvider.issuer.replace('/auth/v1',''), SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_' + 'test_only' }, fetcher: async () => { throw new Error('unexpected upstream'); } });
+  function reply() { return { code: 0, headers: {}, setHeader(k,v){this.headers[k]=v;}, status(n){this.code=n;return this;}, json(v){this.body=v;return this;} }; }
+  const request = { method:'POST', headers:{host:'app.vercel.app',origin:'https://other.example','content-type':'application/json'},body:{} };
+  const denied = reply(); await handler(request,denied,'login'); assert.equal(denied.code,403);
+  const missing = reply(); await handler({...request,headers:{...request.headers,origin:'https://app.vercel.app'}},missing,'refresh'); assert.equal(missing.code,401);
+  assert.equal(missing.headers['Cache-Control'],'no-store');
+});
+test('server auth keeps refresh token in HttpOnly cookie, not JSON', async () => {
+  const { createAuthHandler } = await import('../src/auth-api.mjs');
+  const config = JSON.parse((await import('node:fs')).readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
+  const handler = createAuthHandler({env:{SUPABASE_URL:config.identityProvider.issuer.replace('/auth/v1',''),SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'test_only'},fetcher:async (url,init)=>{
+    assert.equal(new URL(url).searchParams.get('grant_type'),'password');
+    return Response.json({access_token:'fake-access',refresh_token:'fake-refresh',expires_in:3600,user:{id:'test-id',email:'test@example.test'}});
+  }});
+  const response = {headers:{},setHeader(k,v){this.headers[k]=v;},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};
+  await handler({method:'POST',headers:{host:'app.vercel.app',origin:'https://app.vercel.app','content-type':'application/json'},body:{email:'test@example.test',password:'test-only'}},response,'login');
+  assert.equal(response.code,200); assert.match(response.headers['Set-Cookie'], /HttpOnly; SameSite=Strict/); assert.ok(!JSON.stringify(response.body).includes('fake-refresh'));
+});
+
+test('final step five checks clean HTML and server auth denial responses', async () => {
+  const originalFetch = globalThis.fetch;
+  const previous = process.env.ALEPH_ANON_KEY;
+  delete process.env.ALEPH_ANON_KEY;
+  try {
+    const repoUrl = 'https://github.com/student-a/aleph-defense';
+    globalThis.fetch = async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/auth/refresh') {
+        assert.equal(init.method, 'POST');
+        return init.headers.Origin === 'https://cross-origin.invalid'
+          ? Response.json({ error: 'ORIGIN_FORBIDDEN' }, { status: 403 })
+          : Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      }
+      if (path.startsWith('/api/notes')) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      if (path === '/data.json') return new Response(null, { status: 404 });
+      if (path === '/aleph.json') return Response.json({ step: 5, repoUrl });
+      return new Response('<html>clean</html>', { headers: { 'x-content-type-options': 'nosniff' } });
+    };
+    const result = await runAttackChecks({ ...config, step: 5, repoUrl, allowedRoutes: ['POST /api/auth/refresh'] });
+    assert.equal(result.length, 13);
+    assert.match(result.find(i => i.attackId === 'browser_public_key_exposure').observed, /공개 키 패턴 미발견; SDK 패턴 미발견/u);
+    assert.match(result.find(i => i.attackId === 'auth_refresh_without_session').observed, /401; 세션 없는 갱신 거부 확인/u);
+    assert.match(result.find(i => i.attackId === 'auth_cross_origin').observed, /403; 교차 Origin 거부 확인/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.ALEPH_ANON_KEY;
+    else process.env.ALEPH_ANON_KEY = previous;
+  }
+});

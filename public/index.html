@@ -29,10 +29,10 @@
 </head>
 <body>
   <main>
-    <div class="eyebrow">BYTE BACK · 3단계 로그인 실습</div>
+    <div class="eyebrow">BYTE BACK · 5단계 서버 인증 실습</div>
     <h1>점령된 자료실</h1>
     <p>자료는 서버 API를 통해 학습용 DB에서 읽습니다. 아래 기록은 모두 실습용 가상 자료입니다.</p>
-    <div class="notice">제작 3: 인증된 계정으로 메모를 관리합니다. 개별 메모 소유자 검사는 아직 적용되지 않았습니다. 가상 자료만 사용하세요.</div>
+    <div class="notice">인증과 자료 요청은 서버를 경유하며 본인 메모만 관리할 수 있습니다. 가상 자료만 사용하세요.</div>
     <p id="auth-message" role="status" aria-live="polite">로그인 상태 확인 중입니다.</p>
     <form id="login" hidden>
       <label for="email">이메일</label>
@@ -56,7 +56,6 @@
       <ul id="notes" aria-live="polite"></ul>
     </section>
   </main>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
   <script type="module">
     const form = document.querySelector('#login');
     const section = document.querySelector('#signed-in');
@@ -67,7 +66,9 @@
     const logout = document.querySelector('#logout');
     let generation = 0;
     let controller;
-    let client;
+    let refreshTimer;
+    let refreshPending;
+    let authEpoch = 0;
     let activeSession;
     let editingId;
     const noteForm = document.querySelector('#note-form');
@@ -106,20 +107,44 @@
         if (activeSession?.user.id === session?.user.id) noteMessage.textContent = error.message;
       } finally { save.disabled = false; }
     });
-    try {
-      client = window.supabase.createClient(
-        'https://xgzwxexghxcgwhjdcygn.supabase.co',
-        'sb_publishable_PjuTQdTtAElZaLsgQ6APEw_jrq6mF7e',
-        { auth: { detectSessionInUrl: false } }
-      );
-    } catch {
-      message.textContent = '로그인 SDK를 불러오지 못했습니다. 네트워크를 확인하고 새로고침하세요.';
+    async function authRequest(action, body = {}) {
+      const response = await fetch('/api/auth/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body)
+      });
+      if (!response.ok) throw Object.assign(new Error('인증 요청 실패 (HTTP ' + response.status + ')'), { status: response.status });
+      return response.json();
+    }
+    function scheduleRefresh(session) {
+      clearTimeout(refreshTimer);
+      if (session) refreshTimer = setTimeout(() => { void refreshSession(); },
+        Math.max(1000, session.expires_at * 1000 - Date.now() - 60000));
+    }
+    async function refreshSession() {
+      if (refreshPending) return refreshPending;
+      const epoch = authEpoch;
+      refreshPending = (async () => {
+        try {
+          const session = await authRequest('refresh');
+          if (epoch !== authEpoch) return;
+          if (activeSession?.user.id === session.user.id) {
+            activeSession = session;
+            scheduleRefresh(session);
+          } else await render(session);
+        } catch (error) {
+          if (epoch !== authEpoch) return;
+          await render(null);
+          if (error.status !== 401) message.textContent = '세션을 확인할 수 없습니다. 다시 로그인하세요.';
+        } finally { refreshPending = undefined; }
+      })();
+      return refreshPending;
     }
 
     async function render(session) {
       const current = ++generation;
       if (activeSession?.user.id !== session?.user.id || !session) { resetEditor(); noteMessage.textContent = ''; }
       activeSession = session;
+      scheduleRefresh(session);
       controller?.abort();
       list.replaceChildren();
       form.hidden = Boolean(session);
@@ -187,43 +212,44 @@
       }
     }
 
-    if (client) {
-      client.auth.onAuthStateChange((_event, session) => {
-        void render(session);
-      });
-      form.addEventListener('submit', async event => {
-        event.preventDefault();
-        loginButton.disabled = true;
-        message.textContent = '로그인 중입니다.';
-        try {
-          const { error } = await client.auth.signInWithPassword({
-            email: document.querySelector('#email').value.trim(),
-            password: password.value
-          });
-          if (error) message.textContent = '로그인 실패: ' + (error.code === 'invalid_credentials'
-            ? '이메일 또는 비밀번호가 올바르지 않습니다.'
-            : error.code === 'email_not_confirmed' ? '이메일 확인이 필요합니다.'
-            : error.code === 'over_request_rate_limit' ? '요청이 너무 많습니다. 잠시 후 다시 시도하세요.'
-            : '인증 서비스에서 요청을 처리하지 못했습니다.');
-        } catch {
-          message.textContent = '로그인 실패: 네트워크 연결을 확인하세요.';
-        } finally {
-          password.value = '';
-          loginButton.disabled = false;
-        }
-      });
-      logout.addEventListener('click', async () => {
-        logout.disabled = true;
-        try {
-          const { error } = await client.auth.signOut({ scope: 'local' });
-          if (error) message.textContent = '로그아웃 처리에 실패했습니다. 다시 시도하세요.';
-        } catch {
-          message.textContent = '로그아웃 요청에 실패했습니다.';
-        } finally {
-          logout.disabled = false;
-        }
-      });
-    }
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      loginButton.disabled = true;
+      message.textContent = '로그인 중입니다.';
+      ++authEpoch;
+      try {
+        const session = await authRequest('login', {
+          email: document.querySelector('#email').value.trim(),
+          password: password.value
+        });
+        await render(session);
+      } catch (error) {
+        message.textContent = error.status === 401 ? '이메일 또는 비밀번호를 확인하세요.' : '로그인 실패: ' + error.message;
+      } finally {
+        password.value = '';
+        loginButton.disabled = false;
+      }
+    });
+    logout.addEventListener('click', async () => {
+      logout.disabled = true;
+      clearTimeout(refreshTimer);
+      ++authEpoch;
+      try {
+        if (refreshPending) await refreshPending;
+        await authRequest('logout', { access_token: activeSession?.access_token });
+        await render(null);
+      } catch {
+        await render(null);
+        message.textContent = '화면에서 로그아웃했지만 서버 세션 종료를 확인하지 못했습니다. 다시 시도하세요.';
+      } finally { logout.disabled = false; }
+    });
+    // Remove the former SDK's persisted session for this application origin.
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (/^sb-[a-z0-9-]+-auth-token(?:-code-verifier)?$/i.test(key)) localStorage.removeItem(key);
+      }
+    } catch { /* storage may be blocked */ }
+    void refreshSession();
   </script>
 </body>
 </html>
