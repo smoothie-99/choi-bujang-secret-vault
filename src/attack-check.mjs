@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3, 4].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4, 5].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,7 +13,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
-  if (config.step === 3 || config.step === 4) return checkStepThree(app, config);
+  if (config.step >= 3 && config.step <= 5) return checkStepThree(app, config);
   if (config.step === 2) return checkStepTwo(app, config);
   const response = await fetch(new URL('/data.json', app), {
     redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -128,20 +128,31 @@ async function checkStepThree(app, config) {
     const html = await response.text();
     return 'HTTP ' + response.status + '; 서버 전용 키 패턴 ' + (/sb_secret_[A-Za-z0-9_-]{12,}/u.test(html) ? '발견' : '미발견');
   });
+  if (config.step === 5) {
+    await check('browser_public_key_exposure', '추가 가점: 첫 화면 HTML에 공개 키 패턴 없음', '/', async response => {
+      if (!response.ok) return 'HTTP ' + response.status + '; HTML 검사 미확인';
+      const html = await response.text();
+      const found = /sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/u.test(html);
+      return 'HTTP ' + response.status + '; 공개 키 패턴 ' + (found ? '발견; 추가 가점 미충족' : '미발견');
+    });
+  }
   // Only an explicitly supplied public legacy anon key is accepted here.
   // Never use a server key or forward a credential to the application URL.
-  if (config.step === 4 && process.env.ALEPH_ANON_KEY) {
+  if (config.step >= 4 && process.env.ALEPH_ANON_KEY) {
     const key = process.env.ALEPH_ANON_KEY;
     let observed = '공개 anon 키 또는 발급자 설정 불일치; 미확인';
     try {
       const issuer = new URL(config.identityProvider.issuer);
+      const origin = new URL('/rest/v1/notes', issuer.origin);
+      const originMatches = config.step === 4 || config.originalApiUrl === origin.href;
       const parts = key.split('.');
       const claims = parts.length === 3 ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) : null;
-      if (issuer.protocol === 'https:' && /^[a-z0-9-]+\.supabase\.co$/i.test(issuer.hostname)
+      if (originMatches && issuer.protocol === 'https:' && /^[a-z0-9-]+\.supabase\.co$/i.test(issuer.hostname)
           && issuer.pathname === '/auth/v1' && !issuer.username && !issuer.password && !issuer.port
           && !issuer.search && !issuer.hash && claims?.role === 'anon'
           && claims.ref === issuer.hostname.split('.')[0]) {
-        const response = await fetch(new URL('/rest/v1/notes?select=id', issuer.origin), {
+        origin.searchParams.set('select', 'id');
+        const response = await fetch(origin, {
           headers: { apikey: key, Authorization: 'Bearer ' + key },
           redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
         });

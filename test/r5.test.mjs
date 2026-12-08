@@ -141,3 +141,46 @@ test('step four checks stage metadata without inventing authenticated results', 
     else process.env.ALEPH_ANON_KEY = previous;
   }
 });
+
+test('step five verifies configured origin and reports public key bonus honestly', async () => {
+  const originalFetch = globalThis.fetch;
+  const previous = process.env.ALEPH_ANON_KEY;
+  const repoUrl = 'https://github.com/student-a/aleph-defense';
+  const origin = 'https://test-project.supabase.co';
+  const cfg = { ...config, step: 5, repoUrl, identityProvider: { issuer: origin + '/auth/v1' },
+    originalApiUrl: origin + '/rest/v1/notes' };
+  const payload = Buffer.from(JSON.stringify({ role: 'anon', ref: 'test-project' })).toString('base64url');
+  const fixtureKey = ['fixture', payload, 'fixture'].join('.');
+  process.env.ALEPH_ANON_KEY = fixtureKey;
+  let originCalls = 0;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const u = new URL(url);
+      if (u.origin === origin) {
+        originCalls++;
+        assert.equal(u.pathname, '/rest/v1/notes');
+        assert.equal(u.searchParams.get('select'), 'id');
+        assert.equal(init.headers.apikey, fixtureKey);
+        assert.equal(init.redirect, 'error');
+        return Response.json({ code: '42501' }, { status: 403 });
+      }
+      if (u.pathname.startsWith('/api/notes')) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      if (u.pathname === '/data.json') return new Response(null, { status: 404 });
+      if (u.pathname === '/aleph.json') return Response.json({ step: 5, repoUrl });
+      return new Response('HTML ' + 'sb_publishable_' + 'fixture', { headers: { 'x-content-type-options': 'nosniff' } });
+    };
+    const result = await runAttackChecks(cfg);
+    assert.equal(result.length, 12);
+    assert.equal(originCalls, 1);
+    assert.match(result.find(item => item.attackId === 'anon_direct_data_api').observed, /403; 42501 테이블 권한 거부 확인/u);
+    assert.match(result.find(item => item.attackId === 'browser_public_key_exposure').observed, /미충족/u);
+    assert.ok(!JSON.stringify(result).includes(fixtureKey));
+    const mismatch = await runAttackChecks({ ...cfg, originalApiUrl: origin + '/rest/v1/other' });
+    assert.equal(originCalls, 1);
+    assert.match(mismatch.find(item => item.attackId === 'anon_direct_data_api').observed, /미확인/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.ALEPH_ANON_KEY;
+    else process.env.ALEPH_ANON_KEY = previous;
+  }
+});

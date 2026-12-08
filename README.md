@@ -1,8 +1,24 @@
-# BYTE BACK 방어전 R5 — 4단계 소유자 기반 접근 통제
+# BYTE BACK 방어전 R5 — 5단계 자료 요청 중앙화
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
 
-## 4단계 저장점 — 현재 기능과 재검증
+## 5단계 저장점 — 현재 기능과 재검증
+
+- 브라우저 메모 CRUD는 기존 Vercel 서버 API 다섯 경로만 사용하며 Supabase Auth 로그인은 유지합니다. 제작 1에서 직접 메모 호출은 발견되지 않아 화면 코드는 수정하지 않았습니다. 화면의 과거 단계 안내 문구는 오래된 상태입니다.
+- `sql/05-notes-origin-lockdown.sql`은 public.notes의 PUBLIC, anon, authenticated 직접 권한 회수를 재현합니다. service_role CRUD와 4단계 RLS 정책, 서버 JWT 및 소유자 검사를 보존합니다. 다른 테이블이나 기존 행은 변경하지 않습니다.
+- `aleph.config.json`의 step은 5, originalApiUrl은 쿼리 없는 원본 notes HTTPS 경로입니다. allowedRoutes 5개, 발급자 및 nosniff 설정은 유지합니다.
+- 학생 확인: 변경 전후 권한 조회 및 정상 CRUD 회귀 시험, 교차/비로그인 접근 차단, authenticated 직접 요청 HTTP 403 및 42501, anon 직접 요청 거부, Preview 단계 5 및 nosniff 정상. 공개 키는 HTML에 남아 있어 추가 가점 조건은 미충족입니다. 실제 심판 점수는 미확정입니다.
+
+### 재실행 및 제출
+
+1. main에 반영 후 Production Ready 및 /aleph.json의 단계·커밋을 확인합니다. 기존 로그인 및 A/B 본인 CRUD, 상대 자료 거부, 비로그인 거부를 재확인합니다.
+2. DB 권한 조회에서 anon/authenticated CRUD 모두 false, service_role CRUD 모두 true를 기대합니다. SQL은 검토 후 필요한 경우에만 적용합니다.
+3. 로컬 main을 최신화하고 `npm run test:r5`를 실행합니다. 설명을 갱신하고 기존 방식대로 ALEPH_ANON_KEY에 legacy anon 공개 키를 로컬 환경변수로 지정한 다음 `npm run bundle`을 실행합니다. 자동 점검은 설정된 원본 주소가 발급자와 일치할 때 직접 조회를 수행하며 401/403 및 42501을 기대합니다. 키 미지정 시 원본 자동 점검은 생략됩니다. 로그인 사용자 직접 접근과 정상 CRUD는 학생 수동 확인과 구분합니다.
+4. 제출 JSON은 공개 키 패턴의 존재 여부도 기록합니다. 키 값, 토큰, 응답 본문은 기록하지 않습니다. 공개 키 제거는 기본 조건 통과 후 별도 작업으로 진행합니다. bundle-notes.json과 artifacts/submission.json은 커밋하지 않습니다.
+
+5단계 저장점의 Production 배포, 로컬 단위 시험, 제출 묶음 및 심판 판정은 미실행입니다.
+
+## 4단계 저장점 — 과거 기능과 재검증
 
 - 기존 JWT 검증을 유지하며 목록 및 개별 자료 GET/PUT/DELETE의 DB 요청에 검증된 사용자 ID를 소유자 조건으로 적용합니다. POST는 검증된 ID로 소유자를 저장하며 URL 및 생성·수정 본문의 소유자 지정은 403으로 거부합니다. 타인 개별 자료는 404를 반환합니다.
 - `sql/04-notes-rls.sql`은 학생이 Supabase SQL Editor에서 적용한 최소 권한과 RLS 정책을 재현합니다. anon 및 PUBLIC 권한을 회수하고 authenticated에 CRUD만 부여하며 네 정책에 auth.uid() = owner_id를 사용합니다. 서버 service_role은 기존 권한을 유지하며 RLS를 우회하므로 API의 소유자 검사가 필요합니다.
@@ -18,7 +34,7 @@
 4. 자동 점검은 실제 공개 앱 요청을 기록합니다. 선택적으로 환경변수 ALEPH_ANON_KEY에 프로젝트의 legacy anon 공개용 키를 로컬에서만 지정하면 해당 프로젝트의 Data API 권한 거부도 검사합니다. 키를 제공하지 않으면 이 자동 점검은 생략합니다. 키나 응답 본문은 제출하지 않습니다. 로그인 교차 접근 및 authenticated 직접 접근은 자동 실행하지 않습니다.
 5. 생성된 artifacts/submission.json을 검토하고 포털에 제출합니다. 설명 파일과 제출 JSON은 커밋하지 않습니다.
 
-4단계 저장점의 Production 배포, 로컬 단위 시험, 제출 묶음 및 심판 판정은 미실행입니다.
+4단계 Production 자체 점검 11건, 단위 시험 6건 및 제출 묶음 생성은 완료했고 학생이 심판 통과를 확인했습니다.
 
 ## 3단계 저장점 — 과거 기능과 재검증
 
@@ -124,7 +140,7 @@ Vercel Deployments에서 해당 커밋의 배포를 선택하고 Visit을 누릅
 
 1단계의 `aleph.config.json` 주소는 자리표시자였으며 2단계에서 실제 저장소와 대표 배포 주소로 갱신했습니다. 2단계 이후 코딩 도구가 필요한 설정과 보호 기능을 단계별로 작성합니다. `npm run bundle`과 `bundle-notes.json`도 1단계의 세 걸음에는 포함되지 않습니다.
 
-로컬에서 가상 화면만 확인할 때는 `npm run build -- --local`을 사용합니다. 로컬 실행은 Vercel 배포나 심판 접수를 증명하지 않습니다. `src/attack-check.mjs`는 1~4단계 자체 점검을 지원하며, 공개 대표 주소에 직접 요청하여 응답 상태와 민감값을 제외한 관찰 결과만 기록합니다.
+로컬에서 가상 화면만 확인할 때는 `npm run build -- --local`을 사용합니다. 로컬 실행은 Vercel 배포나 심판 접수를 증명하지 않습니다. `src/attack-check.mjs`는 1~5단계 자체 점검을 지원하며, 공개 대표 주소에 직접 요청하여 응답 상태와 민감값을 제외한 관찰 결과만 기록합니다.
 
 ## 다음 단계의 코딩 도구에 전달할 규칙
 
