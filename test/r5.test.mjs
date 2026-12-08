@@ -184,3 +184,25 @@ test('step five verifies configured origin and reports public key bonus honestly
     else process.env.ALEPH_ANON_KEY = previous;
   }
 });
+
+test('server auth rejects cross-origin and missing refresh before upstream', async () => {
+  const { createAuthHandler } = await import('../src/auth-api.mjs');
+  const config = JSON.parse((await import('node:fs')).readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
+  const handler = createAuthHandler({ env: { SUPABASE_URL: config.identityProvider.issuer.replace('/auth/v1',''), SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_' + 'test_only' }, fetcher: async () => { throw new Error('unexpected upstream'); } });
+  function reply() { return { code: 0, headers: {}, setHeader(k,v){this.headers[k]=v;}, status(n){this.code=n;return this;}, json(v){this.body=v;return this;} }; }
+  const request = { method:'POST', headers:{host:'app.vercel.app',origin:'https://other.example','content-type':'application/json'},body:{} };
+  const denied = reply(); await handler(request,denied,'login'); assert.equal(denied.code,403);
+  const missing = reply(); await handler({...request,headers:{...request.headers,origin:'https://app.vercel.app'}},missing,'refresh'); assert.equal(missing.code,401);
+  assert.equal(missing.headers['Cache-Control'],'no-store');
+});
+test('server auth keeps refresh token in HttpOnly cookie, not JSON', async () => {
+  const { createAuthHandler } = await import('../src/auth-api.mjs');
+  const config = JSON.parse((await import('node:fs')).readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
+  const handler = createAuthHandler({env:{SUPABASE_URL:config.identityProvider.issuer.replace('/auth/v1',''),SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'test_only'},fetcher:async (url,init)=>{
+    assert.equal(new URL(url).searchParams.get('grant_type'),'password');
+    return Response.json({access_token:'fake-access',refresh_token:'fake-refresh',expires_in:3600,user:{id:'test-id',email:'test@example.test'}});
+  }});
+  const response = {headers:{},setHeader(k,v){this.headers[k]=v;},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};
+  await handler({method:'POST',headers:{host:'app.vercel.app',origin:'https://app.vercel.app','content-type':'application/json'},body:{email:'test@example.test',password:'test-only'}},response,'login');
+  assert.equal(response.code,200); assert.match(response.headers['Set-Cookie'], /HttpOnly; SameSite=Strict/); assert.ok(!JSON.stringify(response.body).includes('fake-refresh'));
+});
