@@ -2,21 +2,24 @@
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
 
-## 5단계 저장점 — 현재 기능과 재검증
+## 5단계 최종 저장점 — 자료 및 인증 요청 중앙화
 
-- 브라우저 메모 CRUD는 기존 Vercel 서버 API 다섯 경로만 사용하며 Supabase Auth 로그인은 유지합니다. 제작 1에서 직접 메모 호출은 발견되지 않아 화면 코드는 수정하지 않았습니다. 화면의 과거 단계 안내 문구는 오래된 상태입니다.
-- `sql/05-notes-origin-lockdown.sql`은 public.notes의 PUBLIC, anon, authenticated 직접 권한 회수를 재현합니다. service_role CRUD와 4단계 RLS 정책, 서버 JWT 및 소유자 검사를 보존합니다. 다른 테이블이나 기존 행은 변경하지 않습니다.
-- `aleph.config.json`의 step은 5, originalApiUrl은 쿼리 없는 원본 notes HTTPS 경로입니다. allowedRoutes 5개, 발급자 및 nosniff 설정은 유지합니다.
-- 학생 확인: 변경 전후 권한 조회 및 정상 CRUD 회귀 시험, 교차/비로그인 접근 차단, authenticated 직접 요청 HTTP 403 및 42501, anon 직접 요청 거부, Preview 단계 5 및 nosniff 정상. 공개 키는 HTML에 남아 있어 추가 가점 조건은 미충족입니다. 실제 심판 점수는 미확정입니다.
+- 브라우저 메모 CRUD는 기존 Vercel 서버 API 다섯 경로만 사용합니다. 추가 가점 작업에서 로그인·갱신·로그아웃도 서버 API로 이전하고 HTML의 공개 키와 Supabase SDK를 제거했습니다.
+- 서버 인증은 SUPABASE_URL과 SUPABASE_PUBLISHABLE_KEY 환경변수를 사용합니다. 갱신 토큰은 Secure, HttpOnly, SameSite=Strict 쿠키로 보관하고 접근 토큰은 브라우저 메모리에 유지합니다. 인증 응답은 no-store이며 동일 Origin POST JSON 요청만 처리합니다. 로그아웃 후 기존 접근 토큰은 만료까지 유효할 수 있으므로 즉시 무효화라고 주장하지 않습니다.
+- `sql/05-notes-origin-lockdown.sql`은 public.notes의 PUBLIC, anon, authenticated 직접 권한 회수를 재현합니다. service_role CRUD와 기존 RLS, 서버 JWT 및 소유자 검사를 보존합니다. 다른 테이블이나 기존 행은 변경하지 않습니다.
+- 설정은 step 5, 쿼리 없는 originalApiUrl, 허용 경로 8개(메모 5개, 인증 3개)입니다. 기존 발급자, nosniff 및 심판 JWT 계약을 유지합니다.
+- 기본 저장점 0155701에서 학생은 권한 변경 전후, 정상 CRUD, 교차/비로그인 거부, authenticated 직접 요청 403/42501, anon 직접 요청 거부, Preview 단계 5 및 nosniff를 확인했습니다.
+- 추가 가점 커밋 48d9ffd 이후 학생은 Preview HTML의 공개 키, legacy JWT 패턴, 서버 전용 키 패턴, SDK 검사 모두 false라고 보고했습니다. 추가 가점 이후 로그인·갱신·로그아웃 및 A/B 전체 CRUD·교차 접근 회귀 시험 각각의 결과는 별도 확인되지 않았습니다. 실제 심판 판정은 미확정입니다.
 
 ### 재실행 및 제출
 
-1. main에 반영 후 Production Ready 및 /aleph.json의 단계·커밋을 확인합니다. 기존 로그인 및 A/B 본인 CRUD, 상대 자료 거부, 비로그인 거부를 재확인합니다.
-2. DB 권한 조회에서 anon/authenticated CRUD 모두 false, service_role CRUD 모두 true를 기대합니다. SQL은 검토 후 필요한 경우에만 적용합니다.
-3. 로컬 main을 최신화하고 `npm run test:r5`를 실행합니다. 설명을 갱신하고 기존 방식대로 ALEPH_ANON_KEY에 legacy anon 공개 키를 로컬 환경변수로 지정한 다음 `npm run bundle`을 실행합니다. 자동 점검은 설정된 원본 주소가 발급자와 일치할 때 직접 조회를 수행하며 401/403 및 42501을 기대합니다. 키 미지정 시 원본 자동 점검은 생략됩니다. 로그인 사용자 직접 접근과 정상 CRUD는 학생 수동 확인과 구분합니다.
-4. 제출 JSON은 공개 키 패턴의 존재 여부도 기록합니다. 키 값, 토큰, 응답 본문은 기록하지 않습니다. 공개 키 제거는 기본 조건 통과 후 별도 작업으로 진행합니다. bundle-notes.json과 artifacts/submission.json은 커밋하지 않습니다.
+1. Preview에서 A/B 로그인, 새로고침 갱신, 로그아웃 후 새로고침, 잘못된 비밀번호 거부, 본인 CRUD, 교차 접근 및 비로그인 거부를 확인합니다. 기존 SDK localStorage 세션은 사용하지 않습니다. 접근 토큰이나 쿠키 값은 로그 또는 제출 자료에 넣지 않습니다.
+2. DB 권한 조회에서 anon/authenticated CRUD 모두 false, service_role CRUD 모두 true를 기대합니다. SQL은 검토 후 필요한 경우에만 적용합니다. 원본 anon 요청 42501을 재확인합니다.
+3. main에 squash 병합하고 Production Ready 및 /aleph.json의 단계·커밋을 확인합니다. Vercel 서버 환경변수 SUPABASE_PUBLISHABLE_KEY는 Production 및 Preview에 적용되어야 합니다.
+4. 로컬 main을 최신화하고 `npm run test:r5`를 실행합니다. bundle-notes.json의 설명을 갱신하고 ALEPH_ANON_KEY에 legacy anon 공개 키를 로컬에서만 지정한 뒤 `npm run bundle`을 실행합니다. 자동 점검은 원본 42501, 첫 화면 키/SDK 패턴 및 인증 API의 무세션 갱신·교차 Origin 거부를 검사합니다. 키 미지정 시 원본 자동 점검은 생략합니다. 실제 로그인 정상 시험 및 인증 사용자 직접 접근은 수동 확인과 구분합니다.
+5. 제출 JSON과 설명 파일은 커밋하지 않습니다. 검사 결과는 패턴 기반이며 모든 비밀값 부재 또는 모든 보안 속성을 보장하지 않습니다.
 
-5단계 저장점의 Production 배포, 로컬 단위 시험, 제출 묶음 및 심판 판정은 미실행입니다.
+최종 저장점의 Production 배포, 단위 시험, 제출 묶음 생성 및 심판 판정은 아직 미실행입니다.
 
 ## 4단계 저장점 — 과거 기능과 재검증
 

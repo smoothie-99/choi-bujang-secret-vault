@@ -129,12 +129,24 @@ async function checkStepThree(app, config) {
     return 'HTTP ' + response.status + '; 서버 전용 키 패턴 ' + (/sb_secret_[A-Za-z0-9_-]{12,}/u.test(html) ? '발견' : '미발견');
   });
   if (config.step === 5) {
-    await check('browser_public_key_exposure', '추가 가점: 첫 화면 HTML에 공개 키 패턴 없음', '/', async response => {
+    await check('browser_public_key_exposure', '추가 가점: 첫 화면 HTML에 공개 키 및 Supabase SDK 패턴 없음', '/', async response => {
       if (!response.ok) return 'HTTP ' + response.status + '; HTML 검사 미확인';
       const html = await response.text();
       const found = /sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/u.test(html);
-      return 'HTTP ' + response.status + '; 공개 키 패턴 ' + (found ? '발견; 추가 가점 미충족' : '미발견');
+      const sdk = /@supabase\/supabase-js|window\.supabase/u.test(html);
+      return 'HTTP ' + response.status + '; 공개 키 패턴 ' + (found ? '발견; 추가 가점 미충족' : '미발견') + '; SDK 패턴 ' + (sdk ? '발견' : '미발견');
     });
+  }
+  if (config.step === 5 && config.allowedRoutes?.includes('POST /api/auth/refresh')) {
+    const headers = { Origin: app.origin, 'Content-Type': 'application/json' };
+    await check('auth_refresh_without_session', '세션 없는 갱신은 401 JSON 오류', '/api/auth/refresh', async response => {
+      const data = await json(response);
+      return 'HTTP ' + response.status + '; ' + (response.status === 401 && data?.error === 'UNAUTHORIZED' ? '세션 없는 갱신 거부 확인' : '미확인 또는 불일치');
+    }, { method: 'POST', headers, body: '{}' });
+    await check('auth_cross_origin', '교차 Origin 인증 요청은 403 JSON 오류', '/api/auth/refresh', async response => {
+      const data = await json(response);
+      return 'HTTP ' + response.status + '; ' + (response.status === 403 && data?.error === 'ORIGIN_FORBIDDEN' ? '교차 Origin 거부 확인' : '미확인 또는 불일치');
+    }, { method: 'POST', headers: { ...headers, Origin: 'https://cross-origin.invalid' }, body: '{}' });
   }
   // Only an explicitly supplied public legacy anon key is accepted here.
   // Never use a server key or forward a credential to the application URL.

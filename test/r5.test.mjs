@@ -206,3 +206,34 @@ test('server auth keeps refresh token in HttpOnly cookie, not JSON', async () =>
   await handler({method:'POST',headers:{host:'app.vercel.app',origin:'https://app.vercel.app','content-type':'application/json'},body:{email:'test@example.test',password:'test-only'}},response,'login');
   assert.equal(response.code,200); assert.match(response.headers['Set-Cookie'], /HttpOnly; SameSite=Strict/); assert.ok(!JSON.stringify(response.body).includes('fake-refresh'));
 });
+
+test('final step five checks clean HTML and server auth denial responses', async () => {
+  const originalFetch = globalThis.fetch;
+  const previous = process.env.ALEPH_ANON_KEY;
+  delete process.env.ALEPH_ANON_KEY;
+  try {
+    const repoUrl = 'https://github.com/student-a/aleph-defense';
+    globalThis.fetch = async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/auth/refresh') {
+        assert.equal(init.method, 'POST');
+        return init.headers.Origin === 'https://cross-origin.invalid'
+          ? Response.json({ error: 'ORIGIN_FORBIDDEN' }, { status: 403 })
+          : Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      }
+      if (path.startsWith('/api/notes')) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      if (path === '/data.json') return new Response(null, { status: 404 });
+      if (path === '/aleph.json') return Response.json({ step: 5, repoUrl });
+      return new Response('<html>clean</html>', { headers: { 'x-content-type-options': 'nosniff' } });
+    };
+    const result = await runAttackChecks({ ...config, step: 5, repoUrl, allowedRoutes: ['POST /api/auth/refresh'] });
+    assert.equal(result.length, 13);
+    assert.match(result.find(i => i.attackId === 'browser_public_key_exposure').observed, /공개 키 패턴 미발견; SDK 패턴 미발견/u);
+    assert.match(result.find(i => i.attackId === 'auth_refresh_without_session').observed, /401; 세션 없는 갱신 거부 확인/u);
+    assert.match(result.find(i => i.attackId === 'auth_cross_origin').observed, /403; 교차 Origin 거부 확인/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.ALEPH_ANON_KEY;
+    else process.env.ALEPH_ANON_KEY = previous;
+  }
+});
