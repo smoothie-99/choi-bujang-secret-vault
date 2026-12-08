@@ -1,0 +1,38 @@
+[
+  {
+    "name": "sql_injection",
+    "condition": "SQL 구문 결합을 나타내는 요청 신호와 반복 경보를 확인; 일반 SQL 단어는 단독 차단하지 않음",
+    "basis": "T1190 공개 앱 악용과 CWE-89 SQL 명령 구조 훼손에 근거.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1190/",
+      "https://cwe.mitre.org/data/definitions/89.html"
+    ]
+  },
+  {
+    "name": "script_injection",
+    "condition": "스크립트 삽입 표식 또는 실제 스크립트 태그와 반복 경보를 확인; 수업 단어만으로 차단하지 않음",
+    "basis": "T1190 관련 웹 입력 악용 시나리오 및 CWE-79 웹 출력 구조 훼손에 근거.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1190/",
+      "https://cwe.mitre.org/data/definitions/79.html"
+    ]
+  },
+  {
+    "name": "path_traversal",
+    "condition": "상위 경로 이동 반복 또는 경로 이탈 경보를 확인",
+    "basis": "T1190 관련 공개 앱 접근 경계 악용 및 CWE-22 경로 제한 실패에 근거.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1190/",
+      "https://cwe.mitre.org/data/definitions/22.html"
+    ]
+  },
+  {
+    "name": "command_injection",
+    "condition": "명령 구분자와 명령 실행 시도에 대한 명확한 경보 및 반복을 확인; 구분 문자만으로 차단하지 않음",
+    "basis": "T1190 관련 공개 앱 악용 및 CWE-78 운영체제 명령 구조 훼손에 근거.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1190/",
+      "https://cwe.mitre.org/data/definitions/78.html"
+    ]
+  }
+]
