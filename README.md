@@ -2,7 +2,7 @@
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
 
-## 8단계 — 자료마다 갈 수 있는 구역을 나눕니다
+## 8단계 저장점 — 자료마다 갈 수 있는 구역을 나눕니다
 
 - 자원 ID notes, announcements, instructor를 별도 API 경로 및 X-Resource-Id로 구분합니다. 기존 메모와 화면은 보존합니다.
 - 판정기 resource_zone 규칙은 notes의 개별 ID GET/PUT/DELETE, announcements의 GET만 허용합니다. 논리 경로 /notes/:id 및 /announcements와 실제 /api 경로를 명시적으로 대응합니다. 경로·서비스·메서드·route 일치, queryLength 0, 단일 안전 ID 세그먼트를 검사합니다. UUID만 요구하지 않습니다. 목록, 예약 기능 경로, 공지 쓰기, 강사 자료, 미정의 경로를 거부합니다. 기기 등록과 복합 위험 규칙은 유지합니다.
@@ -11,7 +11,7 @@
 - 메모 API는 검증된 사용자와 저장된 owner_id를 동일 DB 작업에서 확인하고 경로와 동적 ID의 일치 및 역할/소유자 위조를 추가 검사합니다. 공지 GET은 인증 필요, 일반 공지 쓰기는 405, /api/instructor는 403입니다. /api/admin/announcements의 PUT만 서버 환경변수 INSTRUCTOR_USER_IDS에 등록한 검증된 학생 발급자 사용자 UUID에게 허용합니다. 심판 신원이나 본문 role은 권한으로 사용하지 않습니다. 미설정이면 모두 거부합니다. 강사 전용 실제 자료는 생성하지 않습니다.
 - Supabase SQL Editor에서 sql/08-resource-zones.sql을 실행합니다. 별도 announcements 테이블, RLS, anon/authenticated 권한 회수 및 가상 공지 한 건을 설정하며 기존 notes는 변경하지 않습니다. SQL 적용 전에는 공지 읽기/관리 기능이 정상 작동하지 않을 수 있습니다.
 - 실제 강사 관리 기능 시험이 필요할 때만 Vercel 서버 환경변수 INSTRUCTOR_USER_IDS에 지정한 학습용 사용자 UUID를 등록합니다. 일반 학생 계정은 등록하지 않습니다. 값은 Git에 저장하지 않습니다.
-- step 8, allowedRoutes 4개, 기존 HTTP 자기 점검과 신규 구역 거부 4건을 유지합니다. 개발 사전 직접 판정 11건 기대 결과 일치. 신규 API 모의 시험과 npm CLI, SQL 적용, 실제 배포 및 공식 심판 검증은 미실행입니다.
+- step 8, allowedRoutes 4개, 기존 HTTP 자기 점검과 신규 구역 거부 4건을 유지합니다. 개발 사전 직접 판정 11건 기대 결과 일치. 학생 보고 기준 신규 API 모의 시험 4건 및 기존 회귀 시험 통과, 새 clone 설치 검증 통과. 최초 신규 시험은 현재 작업 폴더의 npm 의존성 누락으로 실패했으나 npm install 후 통과했습니다. SQL 적용 및 권한 조회의 실제 출력, Production API 실측, 제출 묶음 생성 및 공식 심판 검증은 아직 확인되지 않았습니다.
 
 ### 재실행
 
