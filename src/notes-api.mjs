@@ -43,10 +43,19 @@ export async function handleNotes(request, response, single, dependencies = {}) 
       return response.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
     }
     const id = single ? request.query?.id : undefined;
-    // The dynamic route parameter must agree with the actual path; no query-based selection.
+    // Vercel may append the resolved dynamic parameter to the request URL.
+    // Only accept the same UUID in the concrete path and the single id parameter.
+    // Never select a different object from a query string or accept extra parameters.
     if (config.step >= 8 && typeof request.url === 'string') {
       const expectedPath = single ? '/api/notes/' + id : '/api/notes';
-      if (request.url !== expectedPath) return response.status(400).json({ error: 'INVALID_RESOURCE_PATH' });
+      const runtimePath = single && typeof id === 'string' && UUID.test(id)
+        ? expectedPath + '?id=' + id : null;
+      if (request.url !== expectedPath && request.url !== runtimePath) {
+        return response.status(400).json({ error: 'INVALID_RESOURCE_PATH' });
+      }
+      if (single && Object.keys(request.query ?? {}).some(key => key !== 'id')) {
+        return response.status(400).json({ error: 'INVALID_RESOURCE_PATH' });
+      }
     }
     if (single && (typeof id !== 'string' || !UUID.test(id))) {
       return response.status(400).json({ error: 'INVALID_ID' });
