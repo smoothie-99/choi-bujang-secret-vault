@@ -1,6 +1,21 @@
-# BYTE BACK 방어전 R5 — 5단계 자료 요청 중앙화
+# BYTE BACK 방어전 R5 — 6단계 등록 기기 접근 통제
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
+
+## 6단계 — 등록한 기기만 자료실에 들어옵니다
+
+- `src/decider.mjs`에 실제 규칙 `device_registered`를 구현했습니다. 운영 엔진이 확인한 요청 중 deviceRegistered가 Boolean true이면 allow/approved, false·누락·기타 값이면 deny/device_not_registered를 반환합니다. 요청 ID와 응답 다섯 필드를 보존하고 RULE_IDS에 등록된 규칙만 반환합니다.
+- 신원·경로는 운영 엔진의 선행 검증에 의존합니다. 별도 접속 프로그램, 인증서, CA, 서명 키, 개인키를 생성하지 않습니다. 기존 브라우저 화면, API, DB, XDR 모듈을 수정하지 않았습니다.
+- `aleph.config.json`의 step은 6이며 기존 발급자·배포 주소·허용 경로·원본 API를 보존합니다. `src/attack-check.mjs`는 6단계에서도 기존 HTTP 자체 점검을 수행합니다. 이 검사에는 실제 미등록 기기 공격이 포함되지 않습니다.
+- 개발 사전 검사: 기존 checkDecider 함수의 로직에서 등록/미등록 가상 요청 2건 통과, 직접 호출한 Boolean true, false, null, 문자열, 숫자, 누락 6건 모두 기대 판정 및 응답 형식 일치. npm CLI 실행이나 운영 심판 시험을 완료한 것으로 보지 않습니다.
+
+### 재실행 및 제출 순서
+
+1. 작업 브랜치를 내려받고 Node.js 22 이상에서 `npm install`과 `npm run decider:test`를 실행합니다. 등록 기기의 정상 요청과 미등록 기기의 가상 요청 모두 '통과'를 기대합니다. 후자의 결정은 deny/device_not_registered입니다.
+2. 별도 새 clone에서도 npm install을 실행하여 가점 조건을 확인합니다. `npm run test:r5`로 기존 기능의 단위 시험을 확인합니다.
+3. 시험 결과 검토 후 6단계 저장점을 생성하고 main에 병합합니다. Production Ready 및 /aleph.json의 step 6, 저장소, 커밋을 확인하고 기존 화면에서 정상 로그인과 본인 자료 조회를 재확인합니다. 화면 조회 성공 자체는 등록 기기 강제의 증거가 아닙니다.
+4. 로컬 main 최신화 및 Git 상태 정리 후 bundle-notes.json의 explanation을 갱신합니다. 필요 시 기존 공개 anon 키를 로컬 환경변수로만 지정하고 `npm run bundle`을 실행합니다. artifacts/submission.json은 커밋하지 않습니다. 실제 미등록 기기 공격과 최종 점수는 심판이 검증합니다.
+5. npm CLI 시험, 새 clone 설치, Production 배포 및 심판 판정은 학생 확인 전까지 미실행입니다.
 
 ## 보너스 xdr-02 저장점 — 웹 주입 공격 탐지
 
