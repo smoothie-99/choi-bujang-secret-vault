@@ -2,7 +2,7 @@
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
 
-## 9단계 — 도플갱어를 찾고 권한을 거둡니다
+## 9단계 저장점 — 도플갱어를 찾고 권한을 거둡니다
 
 - detect(events)는 엔진 검증 가상 사건의 at, method, identity.sub만 읽습니다. GET만 사용자별 분리 및 시각 정렬 후 600초 슬라이딩 윈도우에서 120건을 초과하면 propose_revocation / burst_read / subject 세 키만 반환합니다. 그 외 observe 한 키만 반환합니다.
 - 600초 경계 포함, UTC ISO 시각(밀리초 세 자리 또는 생략) 및 비어 있지 않은 가명 ID 검사, 잘못된 개별 사건 집계 제외, 배열 아닌 입력의 기존 TypeError 유지. 복수 대상은 최초 임계값 도달 시각, 동률이면 가명 ID 문자열 순으로 한 건만 제안합니다. 경계 및 복수 대상 처리 방식은 구현 선택입니다.
@@ -16,7 +16,7 @@
 2. npm run fixture:7, npm run decider:test, npm run test:r5, node --test test/step8.test.mjs로 기존 기능 재검증.
 3. 프로젝트 외부 새 clone에서 npm install, npm run detect:test, node --test test/step9.test.mjs 및 step 9 확인.
 4. 저장점 및 main 병합 후 Production 단계와 커밋, 기존 화면 정상 접근을 확인하고 깨끗한 main에서 npm run bundle 실행. 실제 운영 회수와 심판 검증은 별도이며 제출 JSON은 커밋하지 않습니다.
-5. 학생 로컬 npm 시험, 새 clone 설치, Production 배포, 제출 묶음 생성 및 심판 검증은 미실행입니다.
+5. 학생 보고 기준 로컬 검증 완료: 제공 탐지 시험 6건, 추가 경계값 시험 8건, 직접 탐지 응답 4건, 기존 fixture:7 및 decider:test, test:r5, step8.test.mjs 회귀 시험, 새 clone npm install 및 재시험, step 9 확인이 모두 기대 결과와 일치했습니다. Production 배포, 제출 묶음 생성, 실제 운영 사건 전달·회수 및 공식 심판 검증은 아직 미확인입니다.
 
 ## 8단계 저장점 — 자료마다 갈 수 있는 구역을 나눕니다
 
