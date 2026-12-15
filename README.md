@@ -4,6 +4,8 @@
 
 ## 10단계 저장점 — 백업에서 자료실을 되살립니다
 
+- Production 실증 중 정상 B 메모의 동적 API 요청이 INVALID_RESOURCE_PATH (400)으로 거부됨을 학생이 보고했습니다. 경로와 동일한 단일 id 쿼리가 런타임에서 추가되는 경우만 허용하도록 보완합니다. 불일치 ID, 중복/추가 매개변수, 템플릿 경로는 거부하며 기존 소유자 필터는 유지합니다. 실제 런타임 URL은 미확인이고 새 모의 회귀 시험 및 재배포 실증은 미실행입니다.
+
 - 정책 사본은 통과한 9단계 커밋 b235c81e4e7141546620b3b1e4e5c8c3787e72fe의 decider, allowedRoutes, DB 정책 SQL 3개로 구성합니다. scripts/policy-recovery.mjs backup은 Git의 고정 버전에서 사본 및 SHA-256 manifest를 artifacts/policy-recovery 아래 생성합니다. simulate는 trial 사본의 구역 규칙 한 줄만 바꿉니다. plan은 바뀐 파일 및 버전을 출력하며 restore --confirm은 검증된 사본에서 trial만 복원합니다. 누락, 변조, 해시 오류는 중단합니다. Git의 고정 커밋 자체가 신뢰 기준입니다. 실제 DB 정책 상태는 별도 SQL 조회로 확인해야 합니다.
 - npm run policy:backup, npm run policy:simulate, npm run policy:plan, npm run policy:restore -- --confirm 순서로 실행합니다. 기존 시험 폴더가 있으면 백업을 덮어쓰지 않습니다. 복원 후 plan 결과 changed: []를 확인합니다. 운영 파일, 다른 서비스, 감사 이력에는 쓰지 않습니다.
 - 복구 서비스 notes, POST /api/restore, restoreRoute /api/restore. 기존 ZTNA allowedRoutes와 판정기/탐지기는 변경하지 않습니다. 복구 경로는 별도의 인증 API이며 ZTNA 일반 허용 목록에는 추가하지 않습니다.

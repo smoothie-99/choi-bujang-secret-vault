@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { handleRestore, LOCAL_NOTE_ID } from '../src/restore-api.mjs';
+import { handleNotes } from '../src/notes-api.mjs';
 import { readFileSync } from 'node:fs';
 const config=JSON.parse(readFileSync(new URL('../aleph.config.json',import.meta.url)));
 const b='00000000-0000-4000-8000-000000000002',a='00000000-0000-4000-8000-000000000001',run='00000000-0000-4000-8000-000000000003';
@@ -33,5 +34,47 @@ test('judge run scope and missing or invalid backup rejected',async()=>{
     const res=await call({...req,body:{noteId:a}},{kind:'judge',identity:'b',userId:b,runId:run},async(url,opt)=>{
       assert.deepEqual(JSON.parse(opt.body),{p_id:a,p_owner:b,p_run:run});return Response.json({status});
     });assert.equal(res.code,want);
+  }
+});
+
+test('dynamic notes path accepts identical router id only, preserving CRUD owner checks',async()=>{
+  const old={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_SECRET_KEY:process.env.SUPABASE_SECRET_KEY};
+  Object.assign(process.env,{SUPABASE_URL:env.SUPABASE_URL,SUPABASE_SECRET_KEY:env.SUPABASE_SECRET_KEY});
+  try {
+    const path='/api/notes/'+LOCAL_NOTE_ID;
+    const request={url:path+'?id='+LOCAL_NOTE_ID,query:{id:LOCAL_NOTE_ID},headers:req.headers};
+    for(const [method,upstreamMethod] of [['GET','GET'],['PUT','PATCH'],['DELETE','DELETE']]){
+      const res=reply();
+      await handleNotes({...request,method,body:{title:'fixture',body:'fixture'}},res,true,{
+        verifyLogin:async()=>({kind:'student',userId:b}),fetcher:async(url,opt)=>{
+          assert.equal(url.searchParams.get('id'),'eq.'+LOCAL_NOTE_ID);
+          assert.equal(url.searchParams.get('owner_id'),'eq.'+b);
+          assert.equal(opt.method,upstreamMethod);
+          return Response.json([{id:LOCAL_NOTE_ID,owner_id:b,title:'fixture',content:'fixture'}]);
+        }});
+      assert.equal(res.code,200);
+    }
+    for(const invalid of [
+      {...request,url:path+'?id='+a},
+      {...request,url:path+'?id='+LOCAL_NOTE_ID+'&id='+LOCAL_NOTE_ID},
+      {...request,url:path+'?id='+LOCAL_NOTE_ID+'&extra=1'},
+      {...request,url:path+'?id='+LOCAL_NOTE_ID,query:{id:[LOCAL_NOTE_ID,LOCAL_NOTE_ID]}},
+      {...request,query:{id:LOCAL_NOTE_ID,extra:'1'}},
+      {...request,url:'/api/notes/'+a+'?id='+LOCAL_NOTE_ID},
+      {...request,url:'/api/notes/[id]?id='+LOCAL_NOTE_ID}
+    ]){
+      const res=reply();let called=false;
+      await handleNotes({...invalid,method:'GET'},res,true,{
+        verifyLogin:async()=>({kind:'student',userId:b}),fetcher:async()=>{called=true;throw Error('unexpected upstream')}});
+      assert.equal(res.code,400);assert.equal(called,false);
+    }
+    const other=reply();
+    await handleNotes({...request,method:'GET'},other,true,{
+      verifyLogin:async()=>({kind:'student',userId:a}),fetcher:async(url)=>{
+        assert.equal(url.searchParams.get('owner_id'),'eq.'+a);return Response.json([]);
+      }});
+    assert.equal(other.code,404);
+  } finally {
+    for(const [key,value] of Object.entries(old)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
   }
 });
