@@ -1,6 +1,23 @@
-# BYTE BACK 방어전 R5 — 6단계 등록 기기 접근 통제
+# BYTE BACK 방어전 R5 — 7단계 위험 기반 추가 인증
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
+
+## 7단계 저장점 — 평소와 다른 접속은 다시 확인합니다
+
+- 기존 device_registered 규칙을 최우선으로 유지하고 step_up_required 규칙을 추가했습니다. 응답은 기존 계약의 다섯 필드만 반환합니다.
+- 엔진 요청의 signals.source가 judge_fixture인 경우에만 가상 복합 위험을 분석합니다. 시각·네트워크·최근 사건의 형식과 범위를 검사하며, 누락·불명확한 입력은 임의 정상값으로 채우지 않습니다. 클라이언트 헤더를 읽지 않습니다. 위험을 평가할 수 없는 경우에는 기존 엔진 검증 및 등록 기기 정책에 의존하며, 정상 위험 평가가 완료되었다는 의미는 아닙니다.
+- 실습용 복합 조건: 00~05시, unusual 네트워크, 최근 300초 이내 risk_signal 합계 20 이상이 모두 성립할 때 step_up을 요구합니다. 지역 단독 조건은 사용하지 않습니다. 임계값은 제공 fixture에 근거해 정한 휴리스틱으로 공식 운영 기준이 아닙니다.
+- 복합 위험 요청은 엔진이 제공한 stepUp.verified가 Boolean true이고 authAgeSeconds가 정수 0~900일 때만 추가 인증 조건을 통과합니다. 미등록 기기는 추가 인증 상태와 무관하게 거부합니다. 운영 엔진이 동일 사용자 및 새 로그인 시각을 독립적으로 검증해야 합니다. 실제 재로그인 연결과 자료 반환 차단은 현재 저장소에서 실측하지 않았습니다.
+- aleph.config.json step 7 및 기존 HTTP 자체 점검을 유지합니다. API, 화면, DB, XDR 모듈 및 기존 요청 계약은 변경하지 않았습니다.
+- 개발 사전 검증: 기존 checkDecider 검사 함수의 가상 요청 4건과 직접 호출 경계값 17건 모두 기대 판정·응답 형식 일치. 실제 npm 명령이나 심판 실행 결과는 아닙니다.
+
+### 재실행 및 제출
+
+1. Node.js 22 이상에서 npm run fixture:7 (정상 allow / 복합 이상 step_up), npm run decider:test (4건 통과), npm run test:r5 (기존 회귀 시험)를 실행합니다.
+2. 별도 상위 디렉터리에 새 clone을 만들고 npm install, npm run decider:test, step 7을 확인합니다. 시험용 저장소를 프로젝트 내부에 생성하지 않습니다.
+3. 7단계 저장점 및 main 병합 이후 Production Ready와 /aleph.json의 단계·커밋을 확인하고 정상 화면 로그인 및 본인 자료 조회를 확인합니다. 화면 조회만으로 운영 추가 인증 강제를 입증하지 않습니다.
+4. 깨끗한 main에서 bundle-notes.json 설명을 갱신하고 npm run bundle을 실행합니다. 기존 HTTP 자체 점검과 실제 심판의 추가 인증 시험을 구분합니다. 토큰 원문이나 제출 JSON은 커밋하지 않습니다.
+5. 학생 보고 기준 로컬 검증 완료: npm run fixture:7 정상 allow / 복합 이상 step_up, npm run decider:test 4건 통과, 직접 판정 7개 사례 기대 결과 일치, npm run test:r5 10건 통과, 별도 새 clone npm install 종료 코드 0 및 재시험 통과, step 7 확인. Production 배포, 정상 화면 확인, 실제 재로그인 전 자료 차단 및 새 요청 허용, 제출 묶음 생성과 공식 심판 검증은 아직 미확인입니다.
 
 ## 6단계 저장점 — 등록한 기기만 자료실에 들어옵니다
 
@@ -15,7 +32,7 @@
 2. 별도 새 clone에서도 npm install을 실행하여 가점 조건을 확인합니다. `npm run test:r5`로 기존 기능의 단위 시험을 확인합니다.
 3. 시험 결과 검토 후 6단계 저장점을 생성하고 main에 병합합니다. Production Ready 및 /aleph.json의 step 6, 저장소, 커밋을 확인하고 기존 화면에서 정상 로그인과 본인 자료 조회를 재확인합니다. 화면 조회 성공 자체는 등록 기기 강제의 증거가 아닙니다.
 4. 로컬 main 최신화 및 Git 상태 정리 후 bundle-notes.json의 explanation을 갱신합니다. 필요 시 기존 공개 anon 키를 로컬 환경변수로만 지정하고 `npm run bundle`을 실행합니다. artifacts/submission.json은 커밋하지 않습니다. 실제 미등록 기기 공격과 최종 점수는 심판이 검증합니다.
-5. 학생 로컬 검증 완료: npm run decider:test 등록/미등록 2건 통과, 직접 호출 6건(허용 1, 거부 5) 기대 결과 일치, npm run test:r5 10건 통과, 별도 새 clone npm install 종료 코드 0 및 decider:test 재실행 통과, step 6 확인. 직접 호출 출력과 학생의 시험 통과 보고를 근거로 기록합니다. Production 배포, 화면 회귀 확인, 제출 묶음 및 심판 판정은 아직 미실행입니다.
+5. 학생 로컬 검증 완료: npm run decider:test 등록/미등록 2건 통과, 직접 호출 6건(허용 1, 거부 5) 기대 결과 일치, npm run test:r5 10건 통과, 별도 새 clone npm install 종료 코드 0 및 decider:test 재실행 통과, step 6 확인. 직접 호출 출력과 학생의 시험 통과 보고를 근거로 기록합니다. 이후 학생이 main 커밋 7dd34b1에서 제출 묶음 생성과 Production HTTP 자체 점검 14건의 기대 결과 일치를 확인했습니다. 화면 회귀 및 공식 심판 점수는 별도 확인되지 않았습니다.
 
 ## 보너스 xdr-02 저장점 — 웹 주입 공격 탐지
 
