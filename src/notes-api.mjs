@@ -82,6 +82,16 @@ export async function handleNotes(request, response, single, dependencies = {}) 
     if (method === 'POST') {
       const newId = input.id === undefined ? randomUUID() : input.id;
       if (typeof newId !== 'string' || !UUID.test(newId)) return response.status(400).json({ error: 'INVALID_ID' });
+      if (config.step >= 10 && identity.kind === 'judge' && identity.identity === 'b' && UUID.test(identity.runId ?? '')) {
+        const upstream = await (dependencies.fetcher ?? fetch)(new URL('/rest/v1/rpc/recovery_create_judge_note', base), {
+          method:'POST', headers:{apikey:key,'Content-Type':'application/json'},
+          body:JSON.stringify({p_id:newId,p_owner:identity.userId,p_run:identity.runId,p_title:input.title,p_content:input.body}),
+          redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000),
+        });
+        if (upstream.status === 409) return response.status(409).json({error:'NOTE_CONFLICT'});
+        if (!upstream.ok || await upstream.json() !== newId) return response.status(502).json({error:'NOTES_UNAVAILABLE'});
+        return response.status(201).json({id:newId});
+      }
       options.method = 'POST';
       options.body = JSON.stringify({ id: newId, title: input.title, content: input.body, owner_id: identity.userId });
     } else if (method === 'PUT') {
