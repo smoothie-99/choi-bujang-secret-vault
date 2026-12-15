@@ -15,6 +15,8 @@ export function isInstructor(identity, env) {
 
 export async function handleZone(request, response, zone, deps = {}) {
   response.setHeader('Cache-Control', 'no-store');
+  if (zone === 'announcements' || zone === 'admin_announcements') response.setHeader('X-Resource-Id', 'announcements');
+  if (zone === 'instructor') response.setHeader('X-Resource-Id', 'instructor');
   const reject = (status, error) => response.status(status).json({ error });
   if (zone === 'instructor') return reject(403, 'RESOURCE_FORBIDDEN');
   if (!['announcements', 'admin_announcements'].includes(zone)) return reject(403, 'RESOURCE_FORBIDDEN');

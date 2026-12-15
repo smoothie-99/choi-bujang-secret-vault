@@ -15,6 +15,7 @@ const toNote = row => ({ id: row.id, title: row.title, body: row.content });
 
 export async function handleNotes(request, response, single, dependencies = {}) {
   response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('X-Resource-Id', 'notes');
   const authorization = request.headers?.authorization;
   if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
     return response.status(401).json({ error: 'UNAUTHORIZED' });
