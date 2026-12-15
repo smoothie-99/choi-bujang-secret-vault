@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,7 +13,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
-  if (config.step >= 3 && config.step <= 9) return checkStepThree(app, config);
+  if (config.step >= 3 && config.step <= 10) return checkStepThree(app, config);
   if (config.step === 2) return checkStepTwo(app, config);
   const response = await fetch(new URL('/data.json', app), {
     redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -161,6 +161,13 @@ async function checkStepThree(app, config) {
         return 'HTTP ' + response.status + '; ' + (denied ? '구역 접근 거부 확인' : '거부 미확인 또는 불일치');
       }, { method });
     }
+  }
+  if (config.step >= 10) {
+    await check('anonymous_restore','무인증 복구는 401 JSON 오류','/api/restore',denial,{method:'POST'});
+    await check('restore_get','GET 복구는 405 JSON 오류','/api/restore',async response => {
+      const data=await json(response);
+      return 'HTTP '+response.status+'; '+(response.status===405&&data?.error==='METHOD_NOT_ALLOWED'?'메서드 거부 확인':'거부 미확인 또는 불일치');
+    });
   }
   // Only an explicitly supplied public legacy anon key is accepted here.
   // Never use a server key or forward a credential to the application URL.
