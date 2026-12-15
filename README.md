@@ -2,7 +2,7 @@
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
 
-## 10단계 — 백업에서 자료실을 되살립니다
+## 10단계 저장점 — 백업에서 자료실을 되살립니다
 
 - 정책 사본은 통과한 9단계 커밋 b235c81e4e7141546620b3b1e4e5c8c3787e72fe의 decider, allowedRoutes, DB 정책 SQL 3개로 구성합니다. scripts/policy-recovery.mjs backup은 Git의 고정 버전에서 사본 및 SHA-256 manifest를 artifacts/policy-recovery 아래 생성합니다. simulate는 trial 사본의 구역 규칙 한 줄만 바꿉니다. plan은 바뀐 파일 및 버전을 출력하며 restore --confirm은 검증된 사본에서 trial만 복원합니다. 누락, 변조, 해시 오류는 중단합니다. Git의 고정 커밋 자체가 신뢰 기준입니다. 실제 DB 정책 상태는 별도 SQL 조회로 확인해야 합니다.
 - npm run policy:backup, npm run policy:simulate, npm run policy:plan, npm run policy:restore -- --confirm 순서로 실행합니다. 기존 시험 폴더가 있으면 백업을 덮어쓰지 않습니다. 복원 후 plan 결과 changed: []를 확인합니다. 운영 파일, 다른 서비스, 감사 이력에는 쓰지 않습니다.
@@ -12,7 +12,7 @@
 - POST JSON {id: 대상 UUID} 또는 {noteId: 대상 UUID} 한 키만 허용합니다. 검증된 지정 B 또는 judge B의 사용자/실행 범위가 일치해야 합니다. 다른 사용자, 임의 소유자·본문 입력은 거부합니다. DB RPC는 사본의 ID·소유자·제목·본문·생성 시각 해시를 검증하고 해당 한 건만 트랜잭션으로 복원합니다. 기존 다른 소유자 충돌 시 거부하고 복원 후 해시를 검증하여 감사 기록을 추가합니다. 기존 감사 기록은 수정하지 않습니다.
 - SQL 적용 후 지정 시험 B로 로그인하여 전용 메모를 수정한 뒤 복구 API를 호출하고, 다시 삭제한 뒤 같은 API를 호출합니다. 두 번 모두 ID, 소유자, 해시가 동일한지 SQL에서 비교하며 다른 메모와 감사 기록 보존을 확인합니다. 응답 본문에는 원본 자료를 반환하지 않습니다.
 - 복구 후 1~5단계 기존 HTTP 자체 점검 및 A/B 소유권 확인, 6~8단계 fixture:7, decider:test, test:r5, step8.test.mjs, 9단계 detect:test 및 step9.test.mjs, 10단계 step10.test.mjs 순서로 실행합니다. 새 clone npm install도 확인합니다.
-- step 10, 기존 판정 규칙 3개, 기존 허용 경로 4개 및 restoreRoute 추가. 공개 anon 키 제공 시 HTTP 자기 점검 20건(복구 무인증/GET 거부 포함)을 기대합니다. 실제 SQL 적용, 정책 사본 CLI, DB 변조/삭제 복원, 실제 HTTP 복구, npm 시험 및 심판 결과는 미실행입니다.
+- step 10, 기존 판정 규칙 3개, 기존 허용 경로 4개 및 restoreRoute 추가. 공개 anon 키 제공 시 HTTP 자기 점검 20건(복구 무인증/GET 거부 포함)을 기대합니다. 학생 보고 기준 정책 백업/해시 검증, 시험 정책 변조 및 복원과 changed: [] 확인, SQL 적용 및 RLS/테이블·RPC 권한 확인, 지정 B 메모 사본 integrity_ok 및 현재 메모 일치 확인, Vercel 환경변수 등록, 새 clone npm install 및 step 10 확인을 완료했습니다. 첨부 로그 기준 기존 회귀 시험 34건과 신규 모의 API 시험 4건 모두 통과했습니다. 실제 배포 HTTP 변조/삭제 복원, 복원 후 다른 자료·감사 기록 보존 및 정상/금지 요청 재시험, 제출 묶음 생성과 심판 결과는 미실행입니다.
 
 ## 9단계 저장점 — 도플갱어를 찾고 권한을 거둡니다
 
