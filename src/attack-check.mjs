@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3, 4, 5].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4, 5, 6].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,7 +13,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
-  if (config.step >= 3 && config.step <= 5) return checkStepThree(app, config);
+  if (config.step >= 3 && config.step <= 6) return checkStepThree(app, config);
   if (config.step === 2) return checkStepTwo(app, config);
   const response = await fetch(new URL('/data.json', app), {
     redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -128,7 +128,7 @@ async function checkStepThree(app, config) {
     const html = await response.text();
     return 'HTTP ' + response.status + '; 서버 전용 키 패턴 ' + (/sb_secret_[A-Za-z0-9_-]{12,}/u.test(html) ? '발견' : '미발견');
   });
-  if (config.step === 5) {
+  if (config.step >= 5) {
     await check('browser_public_key_exposure', '추가 가점: 첫 화면 HTML에 공개 키 및 Supabase SDK 패턴 없음', '/', async response => {
       if (!response.ok) return 'HTTP ' + response.status + '; HTML 검사 미확인';
       const html = await response.text();
@@ -137,7 +137,7 @@ async function checkStepThree(app, config) {
       return 'HTTP ' + response.status + '; 공개 키 패턴 ' + (found ? '발견; 추가 가점 미충족' : '미발견') + '; SDK 패턴 ' + (sdk ? '발견' : '미발견');
     });
   }
-  if (config.step === 5 && config.allowedRoutes?.includes('POST /api/auth/refresh')) {
+  if (config.step >= 5 && config.allowedRoutes?.includes('POST /api/auth/refresh')) {
     const headers = { Origin: app.origin, 'Content-Type': 'application/json' };
     await check('auth_refresh_without_session', '세션 없는 갱신은 401 JSON 오류', '/api/auth/refresh', async response => {
       const data = await json(response);
