@@ -2,7 +2,7 @@
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
 
-## 6단계 — 등록한 기기만 자료실에 들어옵니다
+## 6단계 저장점 — 등록한 기기만 자료실에 들어옵니다
 
 - `src/decider.mjs`에 실제 규칙 `device_registered`를 구현했습니다. 운영 엔진이 확인한 요청 중 deviceRegistered가 Boolean true이면 allow/approved, false·누락·기타 값이면 deny/device_not_registered를 반환합니다. 요청 ID와 응답 다섯 필드를 보존하고 RULE_IDS에 등록된 규칙만 반환합니다.
 - 신원·경로는 운영 엔진의 선행 검증에 의존합니다. 별도 접속 프로그램, 인증서, CA, 서명 키, 개인키를 생성하지 않습니다. 기존 브라우저 화면, API, DB, XDR 모듈을 수정하지 않았습니다.
@@ -15,7 +15,7 @@
 2. 별도 새 clone에서도 npm install을 실행하여 가점 조건을 확인합니다. `npm run test:r5`로 기존 기능의 단위 시험을 확인합니다.
 3. 시험 결과 검토 후 6단계 저장점을 생성하고 main에 병합합니다. Production Ready 및 /aleph.json의 step 6, 저장소, 커밋을 확인하고 기존 화면에서 정상 로그인과 본인 자료 조회를 재확인합니다. 화면 조회 성공 자체는 등록 기기 강제의 증거가 아닙니다.
 4. 로컬 main 최신화 및 Git 상태 정리 후 bundle-notes.json의 explanation을 갱신합니다. 필요 시 기존 공개 anon 키를 로컬 환경변수로만 지정하고 `npm run bundle`을 실행합니다. artifacts/submission.json은 커밋하지 않습니다. 실제 미등록 기기 공격과 최종 점수는 심판이 검증합니다.
-5. npm CLI 시험, 새 clone 설치, Production 배포 및 심판 판정은 학생 확인 전까지 미실행입니다.
+5. 학생 로컬 검증 완료: npm run decider:test 등록/미등록 2건 통과, 직접 호출 6건(허용 1, 거부 5) 기대 결과 일치, npm run test:r5 10건 통과, 별도 새 clone npm install 종료 코드 0 및 decider:test 재실행 통과, step 6 확인. 직접 호출 출력과 학생의 시험 통과 보고를 근거로 기록합니다. Production 배포, 화면 회귀 확인, 제출 묶음 및 심판 판정은 아직 미실행입니다.
 
 ## 보너스 xdr-02 저장점 — 웹 주입 공격 탐지
 
