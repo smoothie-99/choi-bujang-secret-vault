@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3, 4, 5, 6, 7].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4, 5, 6, 7, 8].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,7 +13,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
-  if (config.step >= 3 && config.step <= 7) return checkStepThree(app, config);
+  if (config.step >= 3 && config.step <= 8) return checkStepThree(app, config);
   if (config.step === 2) return checkStepTwo(app, config);
   const response = await fetch(new URL('/data.json', app), {
     redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -137,7 +137,7 @@ async function checkStepThree(app, config) {
       return 'HTTP ' + response.status + '; 공개 키 패턴 ' + (found ? '발견; 추가 가점 미충족' : '미발견') + '; SDK 패턴 ' + (sdk ? '발견' : '미발견');
     });
   }
-  if (config.step >= 5 && config.allowedRoutes?.includes('POST /api/auth/refresh')) {
+  if (config.step >= 5 && (config.step >= 8 || config.allowedRoutes?.includes('POST /api/auth/refresh'))) {
     const headers = { Origin: app.origin, 'Content-Type': 'application/json' };
     await check('auth_refresh_without_session', '세션 없는 갱신은 401 JSON 오류', '/api/auth/refresh', async response => {
       const data = await json(response);
@@ -147,6 +147,20 @@ async function checkStepThree(app, config) {
       const data = await json(response);
       return 'HTTP ' + response.status + '; ' + (response.status === 403 && data?.error === 'ORIGIN_FORBIDDEN' ? '교차 Origin 거부 확인' : '미확인 또는 불일치');
     }, { method: 'POST', headers: { ...headers, Origin: 'https://cross-origin.invalid' }, body: '{}' });
+  }
+  if (config.step >= 8) {
+    for (const [id, method, path] of [
+      ['anonymous_announcement_read','GET','/api/announcements'],
+      ['announcement_write','POST','/api/announcements'],
+      ['instructor_read','GET','/api/instructor'],
+      ['anonymous_admin_write','PUT','/api/admin/announcements'],
+    ]) {
+      await check(id, '자료 미반환 및 HTTP 401/403/405', path, async response => {
+        const data = await json(response);
+        const denied = [401,403,405].includes(response.status) && typeof data?.error === 'string' && Object.keys(data).length === 1;
+        return 'HTTP ' + response.status + '; ' + (denied ? '구역 접근 거부 확인' : '거부 미확인 또는 불일치');
+      }, { method });
+    }
   }
   // Only an explicitly supplied public legacy anon key is accepted here.
   // Never use a server key or forward a credential to the application URL.
