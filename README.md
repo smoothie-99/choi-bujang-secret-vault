@@ -1,6 +1,22 @@
-# BYTE BACK 방어전 R5 — 8단계 자원 구역 접근 통제
+# BYTE BACK 방어전 R5 — 9단계 조회 폭주 탐지
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
+
+## 9단계 — 도플갱어를 찾고 권한을 거둡니다
+
+- detect(events)는 엔진 검증 가상 사건의 at, method, identity.sub만 읽습니다. GET만 사용자별 분리 및 시각 정렬 후 600초 슬라이딩 윈도우에서 120건을 초과하면 propose_revocation / burst_read / subject 세 키만 반환합니다. 그 외 observe 한 키만 반환합니다.
+- 600초 경계 포함, UTC ISO 시각(밀리초 세 자리 또는 생략) 및 비어 있지 않은 가명 ID 검사, 잘못된 개별 사건 집계 제외, 배열 아닌 입력의 기존 TypeError 유지. 복수 대상은 최초 임계값 도달 시각, 동률이면 가명 ID 문자열 순으로 한 건만 제안합니다. 경계 및 복수 대상 처리 방식은 구현 선택입니다.
+- 시간 O(N log N), 정렬 후 탐색 O(N), 추가 공간 O(N). 입력 변경 및 사건 저장·출력 없이 작동합니다. 기기 정보, 토큰, 자료 본문 및 실제 이름을 읽지 않습니다.
+- 기존 decider.mjs와 RULE_IDS, API, DB, 화면, XDR 모듈을 유지합니다. burst_read는 별도 탐지 규칙입니다. 회수 API나 실제 기기 권한 변경은 구현하지 않습니다.
+- step 9 및 기존 HTTP 자체 점검 18건(공개 anon 키 제공 시) 유지. 사전 JavaScript 직접 실행에서 제공 시험 함수 6건 및 추가 시험 함수 8건 통과. 실제 Node CLI, 운영 사건 전달 및 회수 집행은 미실행입니다.
+
+### 재실행
+
+1. npm install, npm run detect:test (6건), node --test test/step9.test.mjs (8건).
+2. npm run fixture:7, npm run decider:test, npm run test:r5, node --test test/step8.test.mjs로 기존 기능 재검증.
+3. 프로젝트 외부 새 clone에서 npm install, npm run detect:test, node --test test/step9.test.mjs 및 step 9 확인.
+4. 저장점 및 main 병합 후 Production 단계와 커밋, 기존 화면 정상 접근을 확인하고 깨끗한 main에서 npm run bundle 실행. 실제 운영 회수와 심판 검증은 별도이며 제출 JSON은 커밋하지 않습니다.
+5. 학생 로컬 npm 시험, 새 clone 설치, Production 배포, 제출 묶음 생성 및 심판 검증은 미실행입니다.
 
 ## 8단계 저장점 — 자료마다 갈 수 있는 구역을 나눕니다
 
@@ -11,7 +27,7 @@
 - 메모 API는 검증된 사용자와 저장된 owner_id를 동일 DB 작업에서 확인하고 경로와 동적 ID의 일치 및 역할/소유자 위조를 추가 검사합니다. 공지 GET은 인증 필요, 일반 공지 쓰기는 405, /api/instructor는 403입니다. /api/admin/announcements의 PUT만 서버 환경변수 INSTRUCTOR_USER_IDS에 등록한 검증된 학생 발급자 사용자 UUID에게 허용합니다. 심판 신원이나 본문 role은 권한으로 사용하지 않습니다. 미설정이면 모두 거부합니다. 강사 전용 실제 자료는 생성하지 않습니다.
 - Supabase SQL Editor에서 sql/08-resource-zones.sql을 실행합니다. 별도 announcements 테이블, RLS, anon/authenticated 권한 회수 및 가상 공지 한 건을 설정하며 기존 notes는 변경하지 않습니다. SQL 적용 전에는 공지 읽기/관리 기능이 정상 작동하지 않을 수 있습니다.
 - 실제 강사 관리 기능 시험이 필요할 때만 Vercel 서버 환경변수 INSTRUCTOR_USER_IDS에 지정한 학습용 사용자 UUID를 등록합니다. 일반 학생 계정은 등록하지 않습니다. 값은 Git에 저장하지 않습니다.
-- step 8, allowedRoutes 4개, 기존 HTTP 자기 점검과 신규 구역 거부 4건을 유지합니다. 개발 사전 직접 판정 11건 기대 결과 일치. 학생 보고 기준 신규 API 모의 시험 4건 및 기존 회귀 시험 통과, 새 clone 설치 검증 통과. 최초 신규 시험은 현재 작업 폴더의 npm 의존성 누락으로 실패했으나 npm install 후 통과했습니다. SQL 적용 및 권한 조회의 실제 출력, Production API 실측, 제출 묶음 생성 및 공식 심판 검증은 아직 확인되지 않았습니다.
+- step 8, allowedRoutes 4개, 기존 HTTP 자기 점검과 신규 구역 거부 4건을 유지합니다. 개발 사전 직접 판정 11건 기대 결과 일치. 학생 보고 기준 신규 API 모의 시험 4건 및 기존 회귀 시험 통과, 새 clone 설치 검증 통과. 최초 신규 시험은 현재 작업 폴더의 npm 의존성 누락으로 실패했으나 npm install 후 통과했습니다. 이후 학생이 main 166d881에서 HTTP 자체 점검 18건 기대 결과 일치 및 공식 심판 통과를 보고했습니다. SQL 권한 조회 출력 및 인증된 Production API 실측 세부 결과는 별도 미확인입니다.
 
 ### 재실행
 
