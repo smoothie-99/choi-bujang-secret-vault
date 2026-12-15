@@ -13,8 +13,9 @@ function validNote(body) {
 }
 const toNote = row => ({ id: row.id, title: row.title, body: row.content });
 
-export async function handleNotes(request, response, single) {
+export async function handleNotes(request, response, single, dependencies = {}) {
   response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('X-Resource-Id', 'notes');
   const authorization = request.headers?.authorization;
   if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
     return response.status(401).json({ error: 'UNAUTHORIZED' });
@@ -28,8 +29,8 @@ export async function handleNotes(request, response, single) {
         || base.origin + '/auth/v1' !== config.identityProvider.issuer) {
       return response.status(503).json({ error: 'NOTES_NOT_CONFIGURED' });
     }
-    verifyLogin ??= createLoginVerifier({ config, supabaseSecretKey: key });
-    const identity = await verifyLogin(authorization);
+    const verifier = dependencies.verifyLogin ?? (verifyLogin ??= createLoginVerifier({ config, supabaseSecretKey: key }));
+    const identity = await verifier(authorization);
     if (!identity) return response.status(401).json({ error: 'UNAUTHORIZED' });
 
     if (typeof identity.userId !== 'string' || !UUID.test(identity.userId)) {
@@ -42,10 +43,15 @@ export async function handleNotes(request, response, single) {
       return response.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
     }
     const id = single ? request.query?.id : undefined;
+    // The dynamic route parameter must agree with the actual path; no query-based selection.
+    if (config.step >= 8 && typeof request.url === 'string') {
+      const expectedPath = single ? '/api/notes/' + id : '/api/notes';
+      if (request.url !== expectedPath) return response.status(400).json({ error: 'INVALID_RESOURCE_PATH' });
+    }
     if (single && (typeof id !== 'string' || !UUID.test(id))) {
       return response.status(400).json({ error: 'INVALID_ID' });
     }
-    if (['owner_id', 'ownerId', 'userId'].some(field => Object.hasOwn(request.query ?? {}, field))) {
+    if (['owner_id', 'ownerId', 'userId', 'role', 'resourceId'].some(field => Object.hasOwn(request.query ?? {}, field))) {
       return response.status(403).json({ error: 'OWNER_CHANGE_FORBIDDEN' });
     }
     let input = request.body;
@@ -55,7 +61,7 @@ export async function handleNotes(request, response, single) {
       }
       if (!validNote(input)) return response.status(400).json({ error: 'INVALID_NOTE' });
       // The client may never assign or transfer ownership.
-      if (Object.hasOwn(input, 'owner_id') || Object.hasOwn(input, 'ownerId') || Object.hasOwn(input, 'userId')) {
+      if (['owner_id', 'ownerId', 'userId', 'role', 'resourceId'].some(field => Object.hasOwn(input, field))) {
         return response.status(403).json({ error: 'OWNER_CHANGE_FORBIDDEN' });
       }
     }
@@ -87,7 +93,7 @@ export async function handleNotes(request, response, single) {
     }
     if (method !== 'GET') headers.Prefer = 'return=representation';
     if (options.body) headers['Content-Type'] = 'application/json';
-    const upstream = await fetch(url, options);
+    const upstream = await (dependencies.fetcher ?? fetch)(url, options);
     if (upstream.status === 409) return response.status(409).json({ error: 'NOTE_CONFLICT' });
     if (!upstream.ok) return response.status(502).json({ error: 'NOTES_UNAVAILABLE' });
     const rows = await upstream.json();

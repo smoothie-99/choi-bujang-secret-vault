@@ -1,6 +1,6 @@
 // Only the ALEPH engine may supply this verified request contract.
 // judge_fixture is a synthetic risk source, never evidence of a real location.
-export const RULE_IDS = Object.freeze(['device_registered', 'step_up_required']);
+export const RULE_IDS = Object.freeze(['device_registered', 'step_up_required', 'resource_zone']);
 
 // Exercise thresholds, not production behavioral baselines.
 const RISK_WINDOW_SECONDS = 300;
@@ -37,6 +37,21 @@ function hasVerifiedStepUp(request) {
     stepUp.authAgeSeconds >= 0 && stepUp.authAgeSeconds <= MAX_AUTH_AGE_SECONDS;
 }
 
+// The engine's logical paths and the deployed /api paths are explicit aliases.
+function allowedResource(request) {
+  if (request.queryLength !== 0 || typeof request.path !== 'string') return false;
+  const { service, method, path, route } = request;
+  if (service === 'notes' && ['GET', 'PUT', 'DELETE'].includes(method)) {
+    const match = /^(\/api)?\/notes\/([A-Za-z0-9_-]+)$/u.exec(path);
+    if (!match || match[0] !== path || ['export','import','search','bulk','list','admin'].includes(match[2].toLowerCase())) return false;
+    return route === method + ' ' + (match[1] || '') + '/notes/:id';
+  }
+  if (service === 'announcements' && method === 'GET') {
+    return ['/announcements','/api/announcements'].includes(path) && route === 'GET ' + path;
+  }
+  return false;
+}
+
 export async function decide(request) {
   const response = (decision, reasonCode, ruleIds) => ({
     schema: 'aleph.decision.v1',
@@ -45,6 +60,9 @@ export async function decide(request) {
   });
   if (request.deviceRegistered !== true) {
     return response('deny', 'device_not_registered', [RULE_IDS[0]]);
+  }
+  if (!allowedResource(request)) {
+    return response('deny', 'route_not_allowed', [RULE_IDS[0], RULE_IDS[2]]);
   }
   const risk = readFixtureRisk(request);
   if (risk?.unusualHour && risk.unusualNetwork && risk.repeatedRisk) {
@@ -55,5 +73,5 @@ export async function decide(request) {
     return response('allow', 'approved', [...RULE_IDS]);
   }
   // No synthetic composite trigger: retain the verified engine's baseline policy.
-  return response('allow', 'approved', [RULE_IDS[0]]);
+  return response('allow', 'approved', [RULE_IDS[0], RULE_IDS[2]]);
 }
