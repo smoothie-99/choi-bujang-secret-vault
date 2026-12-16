@@ -2,7 +2,7 @@
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
 
-## 11단계 — 나만의 접속 앱을 완성합니다
+## 11단계 저장점 — 나만의 접속 앱을 완성합니다
 
 - 기존 자료실을 PWA로 구성합니다. manifest, 192/512 PNG 아이콘, standalone 실행 및 설치 메뉴 안내를 제공합니다. 설치 표시만으로 승인하지 않습니다. Service Worker는 공개 탐색 요청에만 네트워크 우선/오프라인 안내를 제공하고 Cache API에 자료나 인증 응답을 저장하지 않습니다. 오프라인/회수/오류 시 화면에서 자료와 편집 내용을 비웁니다.
 - 운영 반 엔진의 실제 기기 승인 API 계약은 제공되지 않았습니다. 이번 자체 서버 등록의 단위는 Supabase가 검증한 로그인 세션의 session_id와 sub입니다. 물리 기기 지문, 하드웨어 키, WebAuthn 인증 또는 운영 엔진 등록 자체를 증명하지 않습니다. 새 로그인 세션은 다시 요청/승인해야 하고 동일 유효 세션에서는 승인 상태를 조회합니다. 만료는 승인 후 12시간입니다. 승인된 세션의 유효 bearer가 탈취되면 재사용될 수 있으므로 하드웨어 기기 증명과 구분합니다.
@@ -11,7 +11,7 @@
 - 운영 측 서명 및 실행 범위 검증을 거친 기존 judge 인증 채널은 자체 학생 세션 등록과 별개로 유지합니다. judge 토큰으로 승인 신청은 금지합니다. 이 예외는 공식 심판과 기존 합성 시험 자료 API의 호환성을 위해 선택했으며 실제 기기 승인을 입증하지 않습니다. src/decider.mjs의 deviceRegistered는 여전히 운영 엔진이 검증하여 전달한 값만 사용하며 임의 브라우저 상태를 넣지 않습니다. 기존 RULE_IDS 3개, allowedRoutes 4개, restoreRoute, detect 함수 및 judgeIssuer는 변경하지 않습니다.
 - 재현: npm install, node --test test/step11.test.mjs, npm run fixture:7, npm run decider:test, npm run detect:test, npm run test:r5, node --test test/step8.test.mjs test/step9.test.mjs test/step10.test.mjs. 기존 소유권/복구 모의 시험은 명시적인 승인 mock을 사용하고, 신규 시험은 직접 미승인 요청을 검사합니다. 새 clone에서 설치와 시험 반복. 기존 패키징 시작 틀 전용 test:package의 API 목록은 이번 단계의 검증 대상이 아닙니다.
 - 배포 전 SQL 적용 후 로그인 → 미등록 및 자료 없음 확인 → 승인 요청 → pending 및 자료 없음 확인 → 관리자 승인 → 상태 새로고침 → 기존 자료실 및 CRUD 확인. 승인 대기 중 실제 보호 API HTTP 403, 승인 후 본인 메모 200/타인 404, 다른 새 로그인 세션은 별도 대기, 관리자 회수 후 403 및 화면 잠김을 확인합니다. 설치형 화면, 오프라인 안내, 브라우저 저장소/캐시도 직접 확인합니다. B 복구는 승인된 세션의 유효 토큰으로 지정 가상 메모만 시험합니다.
-- 배포 후 node scripts/device-check.mjs로 공개 manifest·아이콘·화면·worker 및 비인증 등록 GET/POST 총 7개 HTTP 점검을 실행합니다. step 11 및 기존 bundle 직접 점검 최대 20개 제한 때문에 신규 공개 점검은 별도 명령으로 분리했습니다. npm run bundle은 기존 20개(공개 anon 키 제공 시) HTTP 시험을 유지하며 인증된 승인 시험은 별도 결과를 기록합니다. 실제 SQL 적용, npm 시험, 설치 및 승인 실증, 새 clone, 배포·묶음·심판은 미실행입니다.
+- 배포 후 node scripts/device-check.mjs로 공개 manifest·아이콘·화면·worker 및 비인증 등록 GET/POST 총 7개 HTTP 점검을 실행합니다. step 11 및 기존 bundle 직접 점검 최대 20개 제한 때문에 신규 공개 점검은 별도 명령으로 분리했습니다. npm run bundle은 기존 20개(공개 anon 키 제공 시) HTTP 시험을 유지하며 인증된 승인 시험은 별도 결과를 기록합니다. 학생 보고 기준 SQL 적용 및 RLS/테이블/RPC 권한 확인, 로컬 45건 회귀 시험, 로컬 PWA 빌드 확인을 완료했습니다. 새 clone의 npm install은 10개 패키지 설치, 취약점 0건으로 종료했고 신규 시험 6/6, 판정기 4/4, 탐지기 6/6, step 11, Exit Code 0을 제공된 로그에서 확인했습니다. 실제 Production 설치·승인·회수·오프라인 실증, 공개 HTTP 7건, 최종 묶음과 공식 심판은 미실행입니다.
 
 ## 10단계 저장점 — 백업에서 자료실을 되살립니다
 
