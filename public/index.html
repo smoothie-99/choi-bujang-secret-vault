@@ -3,7 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BYTE BACK | 점령된 자료실</title>
+  <title>BYTE BACK | 최부장의 비밀 자료실</title>
+  <meta name="theme-color" content="#101a28">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/vault-192.png">
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
     body { margin: 0; min-height: 100vh; background: #101a28; color: #ecf4ff; }
@@ -25,14 +28,26 @@
     textarea { font: inherit; padding: 12px; color: inherit; background: #1a2a3d; border: 1px solid #51667c; border-radius: 8px; }
     .actions { display: flex; gap: 8px; margin-top: 12px; }
     #note-form { margin-top: 24px; }
+    .device-panel { border:1px solid #51667c; border-radius:14px; padding:18px; margin:18px 0; background:#1a2a3d; }
+    .device-panel p { margin:8px 0; }
+    #device-request-id { overflow-wrap:anywhere; font-family:monospace; font-size:14px; }
+    #install-info { font-size:14px; }
+    #device-state { color:#8ad8df; font-weight:700; }
   </style>
 </head>
 <body>
   <main>
-    <div class="eyebrow">BYTE BACK · 5단계 서버 인증 실습</div>
-    <h1>점령된 자료실</h1>
+    <div class="eyebrow">BYTE BACK · 11단계 안전 접속 앱</div>
+    <h1>최부장의 비밀 자료실</h1>
     <p>자료는 서버 API를 통해 학습용 DB에서 읽습니다. 아래 기록은 모두 실습용 가상 자료입니다.</p>
     <div class="notice">인증과 자료 요청은 서버를 경유하며 본인 메모만 관리할 수 있습니다. 가상 자료만 사용하세요.</div>
+    <div class="device-panel">
+      <strong>설치형 웹앱</strong>
+      <p id="install-info">브라우저의 앱 설치 또는 홈 화면 추가 메뉴를 이용하세요. 설치는 기기 승인을 의미하지 않습니다.</p>
+      <button id="install-app" type="button" hidden>웹앱 설치</button>
+      <p id="connection-state" role="status"></p>
+      <p>오프라인에서는 보호 자료를 열 수 없습니다. 인터넷 연결 후 서버 확인이 필요합니다.</p>
+    </div>
     <p id="auth-message" role="status" aria-live="polite">로그인 상태 확인 중입니다.</p>
     <form id="login" hidden>
       <label for="email">이메일</label>
@@ -41,9 +56,19 @@
       <input id="password" type="password" autocomplete="current-password" required>
       <button type="submit">로그인</button>
     </form>
-    <section id="signed-in" hidden>
+    <section id="session-panel" class="device-panel" hidden>
       <p id="account"></p>
-      <button id="logout" type="button">로그아웃</button>
+      <strong>접속 승인 상태</strong>
+      <p id="device-state" role="status" aria-live="polite">서버 확인 필요</p>
+      <p id="device-request-id"></p>
+      <p>로그인 세션별 등록 실습입니다. 앱 설치 또는 버튼 클릭만으로 승인되지 않습니다. 요청 ID를 확인한 관리자가 서버에서 승인합니다.</p>
+      <div class="actions">
+        <button id="request-device" type="button">기기 승인 요청</button>
+        <button id="check-device" type="button">승인 상태 새로고침</button>
+        <button id="logout" type="button">로그아웃</button>
+      </div>
+    </section>
+    <section id="signed-in" hidden>
       <form id="note-form">
         <label for="note-title">메모 제목</label>
         <input id="note-title" maxlength="200" required>
@@ -71,6 +96,91 @@
     let authEpoch = 0;
     let activeSession;
     let editingId;
+    let deviceApproved = false;
+    let deviceState = 'unregistered';
+    let statusPending = false;
+    const sessionPanel = document.querySelector('#session-panel');
+    const stateLabel = document.querySelector('#device-state');
+    const requestIdLabel = document.querySelector('#device-request-id');
+    const requestDevice = document.querySelector('#request-device');
+    const checkDevice = document.querySelector('#check-device');
+    const installButton = document.querySelector('#install-app');
+    let installPrompt;
+    window.addEventListener('beforeinstallprompt', event => {
+      event.preventDefault(); installPrompt = event; installButton.hidden = false;
+    });
+    installButton.addEventListener('click', async () => {
+      if (!installPrompt) return;
+      const pending = installPrompt; installPrompt = undefined; installButton.hidden = true;
+      try { await pending.prompt(); } catch { /* installation is optional */ }
+    });
+    window.addEventListener('appinstalled', () => {
+      document.querySelector('#install-info').textContent = '앱 설치 완료. 접속 승인은 서버에서 별도로 확인합니다.';
+    });
+    if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) {
+      document.querySelector('#install-info').textContent = '설치형 화면으로 실행 중입니다. 설치 여부는 접속 승인과 별개입니다.';
+    }
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    function updateConnection() {
+      document.querySelector('#connection-state').textContent = navigator.onLine ? '온라인 · 서버 검증 필요' : '오프라인 · 자료 접근 불가';
+    }
+    updateConnection();
+    function hideProtected() {
+      deviceApproved = false;
+      section.hidden = true;
+      controller?.abort();
+      list.replaceChildren();
+      resetEditor();
+      noteMessage.textContent = '';
+    }
+    function showState(state, id) {
+      deviceState = state;
+      const labels = {unregistered:'미등록 · 승인 요청 필요',pending:'승인 대기',approved:'서버 승인 완료 (로그인 세션)',rejected:'승인 거부',revoked:'승인 회수',expired:'승인 만료 · 다시 로그인 필요',unavailable:'서버 확인 불가',offline:'오프라인 · 자료 잠김'};
+      stateLabel.textContent = labels[state] ?? labels.unavailable;
+      requestIdLabel.textContent = id ? '승인 요청 ID: ' + id : '';
+      requestDevice.disabled = state !== 'unregistered' || !navigator.onLine;
+    }
+    async function deviceRequest(session, method='GET') {
+      const headers = {Authorization:'Bearer '+session.access_token};
+      if(method==='POST') headers['Content-Type']='application/json';
+      const response = await fetch('/api/device', {method,headers,cache:'no-store',credentials:'same-origin',
+        body:method==='POST'?'{}':undefined});
+      if(!response.ok) throw Object.assign(new Error('기기 상태 확인 실패'),{status:response.status});
+      const result=await response.json();
+      if(!['unregistered','pending','approved','rejected','revoked','expired'].includes(result?.status)) throw new Error('기기 상태 형식 오류');
+      return result;
+    }
+    async function checkApproval() {
+      if (!activeSession || statusPending || !navigator.onLine) return;
+      const session=activeSession, current=generation;
+      statusPending=true;
+      try {
+        const result=await deviceRequest(session);
+        if(current!==generation || activeSession!==session) return;
+        if(result.status==='approved' && !deviceApproved) { await render(session); return; }
+        if(result.status!=='approved') { ++generation; hideProtected(); }
+        showState(result.status,result.requestId);
+      } catch {
+        if(current===generation) { ++generation; hideProtected(); showState('unavailable'); }
+      } finally { statusPending=false; }
+    }
+    requestDevice.addEventListener('click',async()=>{
+      const session=activeSession, current=generation;
+      if(!session || deviceState!=='unregistered' || !navigator.onLine) return;
+      requestDevice.disabled=true;
+      try {
+        const result=await deviceRequest(session,'POST');
+        if(current!==generation || activeSession!==session) return;
+        showState(result.status,result.requestId);
+        await render(session);
+      }catch { if(current===generation){++generation;hideProtected();showState('unavailable');} }
+    });
+    checkDevice.addEventListener('click',()=>{void checkApproval();});
+    setInterval(()=>{void checkApproval();},15000);
+    window.addEventListener('offline',()=>{++generation;hideProtected();showState('offline');updateConnection();});
+    window.addEventListener('online',()=>{updateConnection();if(activeSession)void render(activeSession);else void refreshSession();});
+    window.addEventListener('pagehide',()=>{++generation;hideProtected();});
+    window.addEventListener('pageshow',event=>{if(event.persisted){if(activeSession)void render(activeSession);else void refreshSession();}});
     const noteForm = document.querySelector('#note-form');
     const noteTitle = document.querySelector('#note-title');
     const noteBody = document.querySelector('#note-body');
@@ -85,11 +195,17 @@
     }
     cancel.addEventListener('click', resetEditor);
     async function noteRequest(path, method, body, session = activeSession) {
-      if (!session) throw new Error('로그인이 필요합니다.');
+      if (!session || !deviceApproved || !navigator.onLine) throw new Error('서버 접속 승인이 필요합니다.');
       const headers = { Authorization: 'Bearer ' + session.access_token };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       const response = await fetch(path, { method, headers, cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body) });
-      if (!response.ok) throw new Error('요청 실패 (HTTP ' + response.status + ')');
+      if (!response.ok) {
+        const error=await response.json().catch(()=>({}));
+        if (activeSession===session && (response.status===401 || error.error==='DEVICE_APPROVAL_REQUIRED')) {
+          ++generation; hideProtected(); showState('unavailable'); void checkApproval();
+        }
+        throw new Error('요청 실패 (HTTP ' + response.status + ')');
+      }
       return response.json();
     }
     noteForm.addEventListener('submit', async event => {
@@ -99,7 +215,7 @@
       save.disabled = true;
       try {
         await noteRequest(id ? '/api/notes/' + encodeURIComponent(id) : '/api/notes', id ? 'PUT' : 'POST', { title: noteTitle.value, body: noteBody.value }, session);
-        if (activeSession?.user.id !== session?.user.id) return;
+        if (activeSession !== session || !deviceApproved) return;
         resetEditor();
         await render(activeSession);
         noteMessage.textContent = id ? '메모를 수정했습니다.' : '메모를 추가했습니다.';
@@ -127,10 +243,7 @@
         try {
           const session = await authRequest('refresh');
           if (epoch !== authEpoch) return;
-          if (activeSession?.user.id === session.user.id) {
-            activeSession = session;
-            scheduleRefresh(session);
-          } else await render(session);
+          await render(session);
         } catch (error) {
           if (epoch !== authEpoch) return;
           await render(null);
@@ -145,15 +258,21 @@
       if (activeSession?.user.id !== session?.user.id || !session) { resetEditor(); noteMessage.textContent = ''; }
       activeSession = session;
       scheduleRefresh(session);
-      controller?.abort();
-      list.replaceChildren();
+      hideProtected();
       form.hidden = Boolean(session);
-      section.hidden = !session;
+      sessionPanel.hidden = !session;
+      showState(session ? 'unavailable' : 'unregistered');
       document.querySelector('#account').textContent = session ? '로그인: ' + (session.user.email || '') : '';
       message.textContent = session ? '로그인되었습니다.' : '이메일과 비밀번호로 로그인하세요.';
       if (!session) return;
-      controller = new AbortController();
+      if(!navigator.onLine){showState('offline');return;}
       try {
+        const state=await deviceRequest(session);
+        if(current!==generation || activeSession!==session) return;
+        showState(state.status,state.requestId);
+        if(state.status!=='approved') {message.textContent='서버 승인을 기다려 주세요.';return;}
+        deviceApproved=true;
+        controller=new AbortController();
         const response = await fetch('/api/notes', {
           cache: 'no-store',
           headers: { Authorization: 'Bearer ' + session.access_token },
@@ -162,7 +281,8 @@
         if (!response.ok) throw new Error('서버 자료를 읽을 수 없습니다.');
         const data = await response.json();
         if (!Array.isArray(data)) throw new Error('자료 형식이 맞지 않습니다.');
-        if (current !== generation) return;
+        if (current !== generation || !deviceApproved || !navigator.onLine) return;
+        section.hidden=false;
         list.replaceChildren(...data.map(note => {
           const item = document.createElement('li');
           const title = document.createElement('strong');
@@ -178,7 +298,7 @@
             const session = activeSession;
             try {
               const detail = await noteRequest('/api/notes/' + encodeURIComponent(note.id), 'GET', undefined, session);
-              if (activeSession?.user.id !== session?.user.id) return;
+              if (activeSession !== session || !deviceApproved) return;
               editingId = detail.id;
               noteTitle.value = detail.title;
               noteBody.value = detail.body;
@@ -196,7 +316,7 @@
             remove.disabled = true;
             try {
               await noteRequest('/api/notes/' + encodeURIComponent(note.id), 'DELETE', undefined, session);
-              if (activeSession?.user.id !== session?.user.id) return;
+              if (activeSession !== session || !deviceApproved) return;
               if (editingId === note.id) resetEditor();
               await render(activeSession);
               noteMessage.textContent = '메모를 삭제했습니다.';
@@ -208,7 +328,7 @@
           return item;
         }));
       } catch {
-        if (current === generation) message.textContent = '서버 자료를 읽을 수 없습니다.';
+        if (current === generation) { hideProtected(); showState('unavailable'); message.textContent = '서버 자료를 읽을 수 없습니다.'; }
       }
     }
 
@@ -232,6 +352,8 @@
     });
     logout.addEventListener('click', async () => {
       logout.disabled = true;
+      ++generation; hideProtected();
+      activeSession = null;
       clearTimeout(refreshTimer);
       ++authEpoch;
       try {

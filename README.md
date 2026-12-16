@@ -1,6 +1,17 @@
-# BYTE BACK 방어전 R5 — 10단계 검증된 백업 복구
+# BYTE BACK 방어전 R5 — 11단계 나만의 접속 앱
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
+
+## 11단계 저장점 — 나만의 접속 앱을 완성합니다
+
+- 기존 자료실을 PWA로 구성합니다. manifest, 192/512 PNG 아이콘, standalone 실행 및 설치 메뉴 안내를 제공합니다. 설치 표시만으로 승인하지 않습니다. Service Worker는 공개 탐색 요청에만 네트워크 우선/오프라인 안내를 제공하고 Cache API에 자료나 인증 응답을 저장하지 않습니다. 오프라인/회수/오류 시 화면에서 자료와 편집 내용을 비웁니다.
+- 운영 반 엔진의 실제 기기 승인 API 계약은 제공되지 않았습니다. 이번 자체 서버 등록의 단위는 Supabase가 검증한 로그인 세션의 session_id와 sub입니다. 물리 기기 지문, 하드웨어 키, WebAuthn 인증 또는 운영 엔진 등록 자체를 증명하지 않습니다. 새 로그인 세션은 다시 요청/승인해야 하고 동일 유효 세션에서는 승인 상태를 조회합니다. 만료는 승인 후 12시간입니다. 승인된 세션의 유효 bearer가 탈취되면 재사용될 수 있으므로 하드웨어 기기 증명과 구분합니다.
+- SQL Editor에서 sql/11-device-approval.sql을 적용합니다. RLS 활성 및 테이블 직접 CRUD 회수, service_role 전용 상태 RPC를 사용합니다. RPC는 auth.sessions의 id와 user_id 일치를 확인하며 POST 등록은 pending만 생성합니다. 사용자 요청에서 승인 상태/소유자/세션 ID는 받지 않습니다. 관리자 SQL Editor에서 표시된 요청 ID와 실제 시험 계정 UID를 대조하고 해당 pending 행만 approved/approved_at으로 변경합니다. revoked/rejected는 직접 DB 관리자만 설정하며 클라이언트 요청으로 다시 승인되지 않습니다. 기존 DB와 감사 기록은 보존합니다.
+- GET /api/device는 상태 조회, POST /api/device는 빈 JSON 객체로 승인 요청합니다. 검증된 학생 로그인만 허용하고 서버 장애/미등록/대기/거부/회수/만료는 보호 자료를 잠급니다. notes CRUD, announcements 읽기·관리, restore API에서 데이터 호출 전에 서버 승인을 검사하며 기존 소유자·역할·복구 제약을 그대로 유지합니다. UI는 승인 상태를 15초 간격 및 수동으로 재조회하며 API는 매 요청마다 확인합니다. 별도 기기 키/토큰을 LocalStorage, SessionStorage, IndexedDB 또는 Cache API에 저장하지 않습니다. 기존 HttpOnly 세션 갱신 쿠키와 메모리 access token은 유지합니다.
+- 운영 측 서명 및 실행 범위 검증을 거친 기존 judge 인증 채널은 자체 학생 세션 등록과 별개로 유지합니다. judge 토큰으로 승인 신청은 금지합니다. 이 예외는 공식 심판과 기존 합성 시험 자료 API의 호환성을 위해 선택했으며 실제 기기 승인을 입증하지 않습니다. src/decider.mjs의 deviceRegistered는 여전히 운영 엔진이 검증하여 전달한 값만 사용하며 임의 브라우저 상태를 넣지 않습니다. 기존 RULE_IDS 3개, allowedRoutes 4개, restoreRoute, detect 함수 및 judgeIssuer는 변경하지 않습니다.
+- 재현: npm install, node --test test/step11.test.mjs, npm run fixture:7, npm run decider:test, npm run detect:test, npm run test:r5, node --test test/step8.test.mjs test/step9.test.mjs test/step10.test.mjs. 기존 소유권/복구 모의 시험은 명시적인 승인 mock을 사용하고, 신규 시험은 직접 미승인 요청을 검사합니다. 새 clone에서 설치와 시험 반복. 기존 패키징 시작 틀 전용 test:package의 API 목록은 이번 단계의 검증 대상이 아닙니다.
+- 배포 전 SQL 적용 후 로그인 → 미등록 및 자료 없음 확인 → 승인 요청 → pending 및 자료 없음 확인 → 관리자 승인 → 상태 새로고침 → 기존 자료실 및 CRUD 확인. 승인 대기 중 실제 보호 API HTTP 403, 승인 후 본인 메모 200/타인 404, 다른 새 로그인 세션은 별도 대기, 관리자 회수 후 403 및 화면 잠김을 확인합니다. 설치형 화면, 오프라인 안내, 브라우저 저장소/캐시도 직접 확인합니다. B 복구는 승인된 세션의 유효 토큰으로 지정 가상 메모만 시험합니다.
+- 배포 후 node scripts/device-check.mjs로 공개 manifest·아이콘·화면·worker 및 비인증 등록 GET/POST 총 7개 HTTP 점검을 실행합니다. step 11 및 기존 bundle 직접 점검 최대 20개 제한 때문에 신규 공개 점검은 별도 명령으로 분리했습니다. npm run bundle은 기존 20개(공개 anon 키 제공 시) HTTP 시험을 유지하며 인증된 승인 시험은 별도 결과를 기록합니다. 학생 보고 기준 SQL 적용 및 RLS/테이블/RPC 권한 확인, 로컬 45건 회귀 시험, 로컬 PWA 빌드 확인을 완료했습니다. 새 clone의 npm install은 10개 패키지 설치, 취약점 0건으로 종료했고 신규 시험 6/6, 판정기 4/4, 탐지기 6/6, step 11, Exit Code 0을 제공된 로그에서 확인했습니다. 실제 Production 설치·승인·회수·오프라인 실증, 공개 HTTP 7건, 최종 묶음과 공식 심판은 미실행입니다.
 
 ## 10단계 저장점 — 백업에서 자료실을 되살립니다
 
@@ -14,7 +25,7 @@
 - POST JSON {id: 대상 UUID} 또는 {noteId: 대상 UUID} 한 키만 허용합니다. 검증된 지정 B 또는 judge B의 사용자/실행 범위가 일치해야 합니다. 다른 사용자, 임의 소유자·본문 입력은 거부합니다. DB RPC는 사본의 ID·소유자·제목·본문·생성 시각 해시를 검증하고 해당 한 건만 트랜잭션으로 복원합니다. 기존 다른 소유자 충돌 시 거부하고 복원 후 해시를 검증하여 감사 기록을 추가합니다. 기존 감사 기록은 수정하지 않습니다.
 - SQL 적용 후 지정 시험 B로 로그인하여 전용 메모를 수정한 뒤 복구 API를 호출하고, 다시 삭제한 뒤 같은 API를 호출합니다. 두 번 모두 ID, 소유자, 해시가 동일한지 SQL에서 비교하며 다른 메모와 감사 기록 보존을 확인합니다. 응답 본문에는 원본 자료를 반환하지 않습니다.
 - 복구 후 1~5단계 기존 HTTP 자체 점검 및 A/B 소유권 확인, 6~8단계 fixture:7, decider:test, test:r5, step8.test.mjs, 9단계 detect:test 및 step9.test.mjs, 10단계 step10.test.mjs 순서로 실행합니다. 새 clone npm install도 확인합니다.
-- step 10, 기존 판정 규칙 3개, 기존 허용 경로 4개 및 restoreRoute 추가. 공개 anon 키 제공 시 HTTP 자기 점검 20건(복구 무인증/GET 거부 포함)을 기대합니다. 학생 보고 기준 정책 백업/해시 검증, 시험 정책 변조 및 복원과 changed: [] 확인, SQL 적용 및 RLS/테이블·RPC 권한 확인, 지정 B 메모 사본 integrity_ok 및 현재 메모 일치 확인, Vercel 환경변수 등록, 새 clone npm install 및 step 10 확인을 완료했습니다. 첨부 로그 기준 기존 회귀 시험 34건과 신규 모의 API 시험 4건 모두 통과했습니다. 이후 경로 검증 수정 및 실제 복구 시험을 진행했습니다. 아래 실증 결과를 참고하세요. 제출 묶음 및 공식 심판은 미실행입니다.
+- step 10, 기존 판정 규칙 3개, 기존 허용 경로 4개 및 restoreRoute 추가. 공개 anon 키 제공 시 HTTP 자기 점검 20건(복구 무인증/GET 거부 포함)을 기대합니다. 학생 보고 기준 정책 백업/해시 검증, 시험 정책 변조 및 복원과 changed: [] 확인, SQL 적용 및 RLS/테이블·RPC 권한 확인, 지정 B 메모 사본 integrity_ok 및 현재 메모 일치 확인, Vercel 환경변수 등록, 새 clone npm install 및 step 10 확인을 완료했습니다. 첨부 로그 기준 기존 회귀 시험 34건과 신규 모의 API 시험 4건 모두 통과했습니다. 이후 경로 검증 수정 및 실제 복구 시험을 진행했습니다. 아래 실증 결과를 참고하세요. 이후 학생이 main 9e5eede에서 배포/로컬/제출 커밋 일치, HTTP 직접 점검 20건 기대 결과 일치 및 공식 심판 통과를 보고했습니다.
 
 
 ### 10단계 Production 복구 실증 결과
@@ -32,7 +43,7 @@
 | 복구 후 회귀 시험 | fixture:7 2건, decider:test 4건, detect:test 6건, test:r5 10건, step8 4건, step9 8건, step10 5건: 총 39건 기대 결과 일치 |
 | Production 비인증 복구 경로 | POST 401, GET 405 (초기 10단계 배포에서 확인; 최종 묶음에서 다시 확인) |
 
-실제 복구는 지정 가상 메모에 한정했습니다. 기존 SQL 접근 정책을 재적용하거나 운영 정책을 변경하지 않았습니다. 감사 기록 보존은 기존 0건에서 신규 성공 기록 2건까지의 관찰이며 기존 비어 있지 않은 감사 이력의 별도 보존 시험은 미실행입니다. 최종 문서 갱신 후 main 및 Production 커밋을 대조하고 npm run bundle로 HTTP 직접 점검을 다시 실행합니다. bundle의 changedFiles는 마지막 커밋만 기준으로 산출되므로 문서만 갱신한 마지막 커밋에서는 README.md 한 개가 정상입니다. 전체 10단계 구현은 PR #11, 경로 보완은 PR #12를 참조합니다. 실제 심판의 B 첫 생성 메모·복구 요청 계약 호환성 및 공식 재침공 검증은 미확인입니다.
+실제 복구는 지정 가상 메모에 한정했습니다. 기존 SQL 접근 정책을 재적용하거나 운영 정책을 변경하지 않았습니다. 감사 기록 보존은 기존 0건에서 신규 성공 기록 2건까지의 관찰이며 기존 비어 있지 않은 감사 이력의 별도 보존 시험은 미실행입니다. 최종 문서 갱신 후 main 및 Production 커밋을 대조하고 npm run bundle로 HTTP 직접 점검을 다시 실행합니다. bundle의 changedFiles는 마지막 커밋만 기준으로 산출되므로 문서만 갱신한 마지막 커밋에서는 README.md 한 개가 정상입니다. 전체 10단계 구현은 PR #11, 경로 보완은 PR #12를 참조합니다. 이후 10단계 공식 심판 통과를 학생이 보고했습니다. 운영 엔진 내부 요청의 세부 계약은 별도 미확인입니다.
 
 
 ## 9단계 저장점 — 도플갱어를 찾고 권한을 거둡니다

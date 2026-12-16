@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createLoginVerifier } from './verify-login.mjs';
+import { approvedDevice } from './device-api.mjs';
 const config=JSON.parse(readFileSync(new URL('../aleph.config.json',import.meta.url),'utf8'));
 export const LOCAL_NOTE_ID='10000000-0000-4000-8000-000000000010';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -21,6 +22,7 @@ export async function handleRestore(req,res,deps={}) {
     const verify=deps.verifyLogin??(verifier??=createLoginVerifier({config,supabaseSecretKey:key}));
     const identity=await verify(auth);
     if(!identity||!UUID.test(identity.userId??''))return reject(401,'UNAUTHORIZED');
+    if (config.step >= 11 && !await approvedDevice(identity, deps)) return reject(403, 'DEVICE_APPROVAL_REQUIRED');
     const judge=identity.kind==='judge'&&identity.identity==='b'&&UUID.test(identity.runId??'');
     const local=identity.kind==='student'&&UUID.test(env.RECOVERY_B_USER_ID??'')&&identity.userId.toLowerCase()===env.RECOVERY_B_USER_ID.toLowerCase();
     if(!judge&&!local)return reject(403,'RECOVERY_FORBIDDEN');

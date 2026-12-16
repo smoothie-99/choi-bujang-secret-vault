@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createLoginVerifier } from './verify-login.mjs';
+import { approvedDevice } from './device-api.mjs';
 
 const config = JSON.parse(readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -36,6 +37,7 @@ export async function handleNotes(request, response, single, dependencies = {}) 
     if (typeof identity.userId !== 'string' || !UUID.test(identity.userId)) {
       return response.status(401).json({ error: 'UNAUTHORIZED' });
     }
+    if (config.step >= 11 && !await approvedDevice(identity, dependencies)) return response.status(403).json({ error: 'DEVICE_APPROVAL_REQUIRED' });
     const method = request.method;
     const allowed = single ? ['GET', 'PUT', 'DELETE'] : ['GET', 'POST'];
     if (!allowed.includes(method)) {
