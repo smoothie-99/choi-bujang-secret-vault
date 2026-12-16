@@ -76,6 +76,13 @@ async function checkStepTwo(app, config) {
 async function checkStepThree(app, config) {
   const results = [];
   async function check(attackId, expected, path, inspect, init = {}) {
+    // The judge bundle sandbox permits only GET and HEAD. Preserve the
+    // check entry, but never send a write request or invent an observation.
+    const method = String(init.method ?? 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      results.push({ attackId, expected, observed: 'not_run' });
+      return;
+    }
     let observed;
     try {
       const response = await fetch(new URL(path, app), {
