@@ -72,3 +72,17 @@ test('official 41 never becomes student evidence and source files avoid storage 
  assert.doesNotMatch(js,/\.innerHTML|localStorage|sessionStorage|indexedDB/);
  assert.match(js,/d\.commit!==deployment\.commit/);
 });
+
+test('shared starter function preserves both 501 responses and the twelve-function budget',async()=>{
+ const {default:handler}=await import('../api/starter/[kind].js');
+ const {readdir}=await import('node:fs/promises');
+ const files=await readdir(new URL('../api/',import.meta.url),{recursive:true});
+ assert.equal(files.filter(x=>/\.(?:m?js|ts)$/u.test(x)).length,12);
+ const vercel=JSON.parse(readFileSync(new URL('../vercel.json',import.meta.url)));
+ for(const [kind,error] of [['ai','AI_PROXY_NOT_IMPLEMENTED'],['threat-intel','THREAT_INTEL_NOT_IMPLEMENTED']]){
+  assert.ok(vercel.rewrites.some(r=>r.source==='/api/'+kind&&r.destination==='/api/starter/'+kind));
+  const res=reply();handler({query:{kind}},res);
+  assert.equal(res.code,501);assert.deepEqual(res.body,{error});assert.equal(res.headers['Cache-Control'],'no-store');
+ }
+ const res=reply();handler({query:{kind:'unknown'}},res);assert.equal(res.code,404);
+});

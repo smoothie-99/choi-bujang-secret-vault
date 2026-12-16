@@ -11,6 +11,10 @@
 - 작전실 GET /api/operations는 검증된 학생 계정, OPERATIONS_USER_IDS 서버 허용 목록, 기존 세션 승인 모두 요구합니다. SQL RPC는 집계 건수, 무결성 확인 건수, 백업/복구 시각만 반환합니다. 요청 ID와 UTC 및 배포 커밋을 기록하며 원문·계정 ID·비밀값은 반환하지 않습니다. 정책 복구 기준 커밋은 기존 10단계 사본의 고정 버전이며 현재 로컬 trial 복원 실측값이 아닙니다. 탐지 실제 사건/제안 건수는 미확인입니다.
 - 브라우저는 보호된 API와 /aleph.json의 배포 커밋 및 응답 ID 일치를 확인한 뒤 화면에 표시합니다. 연결/승인 실패 또는 오프라인 시 화면과 메모리 증적을 비웁니다. 15초 간격 재조회 및 만료 검사. 브라우저 기록은 메모리만 사용하며 명시적 JSON 내보내기만 제공합니다.
 
+### 배포 함수 수 제한 대응
+- 프레임워크 없는 Vercel Hobby 배포에서 함수 13개가 확인되어, 배포 실패의 유력 원인인 함수 수 제한을 해소하기 위해 미구현 AI/침해 정보 API를 api/starter/[kind].js 한 함수로 통합했습니다. 기존 /api/ai 및 /api/threat-intel URL은 rewrite로 보존하며 각각 기존 501 오류와 no-store를 유지합니다. 기존 인증·판정·탐지·복구·작전실 API는 변경하지 않습니다. 실제 배포 실패 원인은 로그에 명시되지 않았으므로 재배포로 확인합니다.
+- npm run test:step12에서 함수 12개 및 두 501 응답을 추가 검증합니다. Preview에서 두 기존 URL의 HTTP 501 및 오류 코드를 확인합니다. package/baseline-functions.json은 원본 시작 틀의 기록입니다.
+
 ### 설치·설정·실행
 1. Git 및 Node.js 22 이상을 준비하고 저장소를 clone, git rev-parse HEAD로 검사 커밋을 확인하고 npm install. 로컬 공개 빌드 확인은 node scripts/build-public.mjs --local. 일반 npm run build는 Vercel Git/배포 시스템 환경변수가 필요합니다. 이 저장소는 npm start 기반 로컬 서버가 아닙니다.
 2. 기존 Supabase 프로젝트는 1~11단계 테이블·정책·복구 사본을 유지하고 sql/12-operations.sql만 관리자 SQL Editor에서 적용합니다. 새 학습 DB는 notes(id UUID PK, title/content text NOT NULL, owner_id UUID nullable, created_at timestamptz default now())를 먼저 만들고 가상 자료만 준비합니다. SQL 03 → 04 → 05 → 08 → 10 → 11 → 12 순서로 적용합니다. 04의 직접 권한이 05에서 회수되는 순서를 지키며 기존 운영 DB에 04를 다시 적용하지 않습니다. 지정 B 복구 시험이 필요한 새 DB에만 10-seed-local-recovery.sql을 별도로 적용합니다.

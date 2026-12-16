@@ -18,11 +18,11 @@ test('패키징 함수 기준표는 시작 틀의 실제 API와 일치한다', a
 
 test('미구현 서버 뼈대는 성공이나 로그인 통과로 가장하지 않는다', async () => {
   for (const name of ['ai', 'threat-intel']) {
-    const { default: handler } = await import(`../api/${name}.js`);
+    const { default: handler } = await import('../api/starter/[kind].js');
     const headers = new Map();
     let status;
     let body;
-    handler({}, {
+    handler({query:{kind:name}}, {
       setHeader: (key, value) => headers.set(key.toLowerCase(), value),
       status: value => { status = value; return { json: value => { body = value; } }; },
     });
