@@ -8,10 +8,19 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const count=v=>Number.isSafeInteger(v)&&v>=0;
 const time=v=>v===null||(typeof v==='string'&&v.length<=40&&Number.isFinite(Date.parse(v)));
 let verifier;
-export function isOperator(identity,env){
- return identity?.kind==='student'&&typeof identity.userId==='string'&&UUID.test(identity.userId)&&
-  (env.OPERATIONS_USER_IDS??'').split(',').map(x=>x.trim().toLowerCase()).filter(x=>UUID.test(x)).includes(identity.userId.toLowerCase());
+// Accept only explicitly configured UUIDs. No fallback to recovery or instructor roles.
+export function operatorCheck(identity,env){
+ const raw=env.OPERATIONS_USER_IDS;
+ const entries=typeof raw==='string'?raw.split(',').map(x=>x.trim()).filter(Boolean):[];
+ const valid=entries.filter(x=>UUID.test(x)).map(x=>x.toLowerCase());
+ const identityIsStudent=identity?.kind==='student';
+ const identityUuidValid=typeof identity?.userId==='string'&&UUID.test(identity.userId);
+ const operatorMatched=identityUuidValid&&valid.includes(identity.userId.toLowerCase());
+ return {identityIsStudent,identityUuidValid,operatorEnvPresent:typeof raw==='string'&&raw.trim().length>0,
+  configuredOperatorCount:entries.length,validOperatorCount:valid.length,operatorMatched,
+  allowed:identityIsStudent&&identityUuidValid&&operatorMatched};
 }
+export function isOperator(identity,env){return operatorCheck(identity,env).allowed;}
 export function sanitizeSummary(data){
  const a=data?.approvals,r=data?.recovery;
  const keys=['pending','approved','revoked','rejected','inactive'];
@@ -33,7 +42,12 @@ export async function handleOperations(req,res,deps={}){
   if(base.href!==base.origin+'/'||base.origin+'/auth/v1'!==config.identityProvider.issuer||!key?.startsWith('sb_secret_'))return fail(503,'OPERATIONS_NOT_CONFIGURED');
   const identity=await (deps.verifyLogin??(verifier??=createLoginVerifier({config,supabaseSecretKey:key})))(auth);
   if(!identity)return fail(401,'UNAUTHORIZED');
-  if(!isOperator(identity,env))return fail(403,'OPERATOR_REQUIRED');
+  const check=operatorCheck(identity,env);
+  if(!check.allowed){
+   // Server runtime log only. Never emit the raw environment, identity, token or request headers.
+   (deps.log??console.warn)(JSON.stringify({event:'operator_authorization_check',requestId,...check}));
+   return fail(403,'OPERATOR_REQUIRED');
+  }
   if(!await approvedDevice(identity,deps))return fail(403,'DEVICE_APPROVAL_REQUIRED');
   const upstream=await (deps.fetcher??fetch)(new URL('/rest/v1/rpc/operations_summary',base),{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:'{}',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
   if(!upstream.ok)return fail(502,'OPERATIONS_UNAVAILABLE');
