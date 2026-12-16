@@ -16,6 +16,7 @@ export async function runAttackChecks(config) {
   if (config.step >= 3 && config.step <= 12) return checkStepThree(app, config);
   if (config.step === 2) return checkStepTwo(app, config);
   const response = await fetch(new URL('/data.json', app), {
+    alephEvidence: { caseId: 'anonymous_note_read', requestKey: 'probe' },
     redirect: 'error', signal: AbortSignal.timeout(10000),
   });
   let visible = false;
@@ -38,6 +39,7 @@ async function checkStepTwo(app, config) {
     let observed;
     try {
       const response = await fetch(new URL(path, app), {
+        alephEvidence: { caseId: attackId, requestKey: 'probe' },
         redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000),
       });
       observed = await inspect(response);
@@ -86,7 +88,8 @@ async function checkStepThree(app, config) {
     let observed;
     try {
       const response = await fetch(new URL(path, app), {
-        ...init, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000),
+        ...init, alephEvidence: { caseId: attackId, requestKey: 'probe' },
+        redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000),
       });
       observed = await inspect(response);
     } catch {
@@ -180,7 +183,7 @@ async function checkStepThree(app, config) {
   // Never use a server key or forward a credential to the application URL.
   if (config.step >= 4 && process.env.ALEPH_ANON_KEY) {
     const key = process.env.ALEPH_ANON_KEY;
-    let observed = '공개 anon 키 또는 발급자 설정 불일치; 미확인';
+    let observed = 'not_run';
     try {
       const issuer = new URL(config.identityProvider.issuer);
       const origin = new URL('/rest/v1/notes', issuer.origin);
@@ -194,6 +197,7 @@ async function checkStepThree(app, config) {
         origin.searchParams.set('select', 'id');
         const response = await fetch(origin, {
           headers: { apikey: key, Authorization: 'Bearer ' + key },
+          alephEvidence: { caseId: 'anon_direct_data_api', requestKey: 'probe' },
           redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
         });
         const data = await json(response);
