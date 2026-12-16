@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createLoginVerifier } from './verify-login.mjs';
+import { approvedDevice } from './device-api.mjs';
 
 const config = JSON.parse(readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -40,6 +41,7 @@ export async function handleZone(request, response, zone, deps = {}) {
     const verify = deps.verifyLogin ?? (verifier ??= createLoginVerifier({ config, supabaseSecretKey: key }));
     const identity = await verify(auth);
     if (!identity || !UUID.test(identity.userId ?? '')) return reject(401, 'UNAUTHORIZED');
+    if (config.step >= 11 && !await approvedDevice(identity, deps)) return reject(403, 'DEVICE_APPROVAL_REQUIRED');
     if (admin && !isInstructor(identity, env)) return reject(403, 'INSTRUCTOR_REQUIRED');
     const url = new URL('/rest/v1/announcements', base);
     url.searchParams.set('select', 'id,title,body');

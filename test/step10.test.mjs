@@ -7,9 +7,11 @@ const config=JSON.parse(readFileSync(new URL('../aleph.config.json',import.meta.
 const b='00000000-0000-4000-8000-000000000002',a='00000000-0000-4000-8000-000000000001',run='00000000-0000-4000-8000-000000000003';
 const env={SUPABASE_URL:new URL(config.identityProvider.issuer).origin,SUPABASE_SECRET_KEY:'sb_secret_'+'fixture',RECOVERY_B_USER_ID:b};
 const req={method:'POST',url:'/api/restore',headers:{authorization:'Bearer fixture'},body:{id:LOCAL_NOTE_ID}};
+// Explicit server-approval fixture for the existing recovery and owner tests.
+const approved=async()=>({status:'approved'});
 const reply=()=>({setHeader(){},status(n){this.code=n;return this},json(v){this.body=v;return this}});
 async function call(request,identity,fetcher=async()=>{throw Error('unexpected RPC')}){
-  const res=reply();await handleRestore(request,res,{env,verifyLogin:async()=>identity,fetcher});return res;
+  const res=reply();await handleRestore(request,res,{env,readDeviceState:approved,verifyLogin:async()=>identity,fetcher});return res;
 }
 test('anonymous and wrong method rejected',async()=>{
   assert.equal((await call({...req,headers:{}},null)).code,401);
@@ -46,7 +48,7 @@ test('dynamic notes path accepts identical router id only, preserving CRUD owner
     for(const [method,upstreamMethod] of [['GET','GET'],['PUT','PATCH'],['DELETE','DELETE']]){
       const res=reply();
       await handleNotes({...request,method,body:{title:'fixture',body:'fixture'}},res,true,{
-        verifyLogin:async()=>({kind:'student',userId:b}),fetcher:async(url,opt)=>{
+        readDeviceState:approved,verifyLogin:async()=>({kind:'student',userId:b}),fetcher:async(url,opt)=>{
           assert.equal(url.searchParams.get('id'),'eq.'+LOCAL_NOTE_ID);
           assert.equal(url.searchParams.get('owner_id'),'eq.'+b);
           assert.equal(opt.method,upstreamMethod);
@@ -65,12 +67,12 @@ test('dynamic notes path accepts identical router id only, preserving CRUD owner
     ]){
       const res=reply();let called=false;
       await handleNotes({...invalid,method:'GET'},res,true,{
-        verifyLogin:async()=>({kind:'student',userId:b}),fetcher:async()=>{called=true;throw Error('unexpected upstream')}});
+        readDeviceState:approved,verifyLogin:async()=>({kind:'student',userId:b}),fetcher:async()=>{called=true;throw Error('unexpected upstream')}});
       assert.equal(res.code,400);assert.equal(called,false);
     }
     const other=reply();
     await handleNotes({...request,method:'GET'},other,true,{
-      verifyLogin:async()=>({kind:'student',userId:a}),fetcher:async(url)=>{
+      readDeviceState:approved,verifyLogin:async()=>({kind:'student',userId:a}),fetcher:async(url)=>{
         assert.equal(url.searchParams.get('owner_id'),'eq.'+a);return Response.json([]);
       }});
     assert.equal(other.code,404);

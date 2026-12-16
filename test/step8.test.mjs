@@ -14,6 +14,8 @@ const env = { SUPABASE_URL: new URL(config.identityProvider.issuer).origin, SUPA
 const auth = { authorization: 'Bearer fixture' };
 const reply = () => ({ code: 0, headers: {}, setHeader(k,v){this.headers[k]=v;}, status(n){this.code=n;return this;}, json(v){this.body=v;return this;} });
 const verify = userId => async () => ({ kind:'student', userId });
+// Explicit mock of the stage-11 server approval; ownership tests remain independent.
+const approved = async () => ({status:'approved'});
 const never = async () => { throw new Error('unexpected upstream'); };
 
 test('stage 8 exact resource policy and prior rules', async () => {
@@ -49,7 +51,7 @@ test('stage 8 exact resource policy and prior rules', async () => {
 });
 
 test('announcement is authenticated read-only and instructor route is denied', async () => {
-  const deps = { env, verifyLogin:verify(b), fetcher:never };
+  const deps = { env, readDeviceState:approved,verifyLogin:verify(b), fetcher:never };
   const read = reply();
   await handleZone({method:'GET',url:'/api/announcements',headers:auth},read,'announcements',{...deps,fetcher:async url=>{
     assert.equal(url.pathname,'/rest/v1/announcements');
@@ -66,13 +68,13 @@ test('announcement is authenticated read-only and instructor route is denied', a
 test('admin permission comes from verified user and server allowlist, not role input', async () => {
   const request={method:'PUT',url:'/api/admin/announcements',headers:auth,body:{title:'fixture',body:'fixture'}};
   const denied=reply();
-  await handleZone({...request,body:{...request.body,role:'instructor'}},denied,'admin_announcements',{env,verifyLogin:verify(b),fetcher:never});
+  await handleZone({...request,body:{...request.body,role:'instructor'}},denied,'admin_announcements',{env,readDeviceState:approved,verifyLogin:verify(b),fetcher:never});
   assert.equal(denied.code,403);
   const judge=reply();
-  await handleZone(request,judge,'admin_announcements',{env,verifyLogin:async()=>({kind:'judge',userId:a}),fetcher:never});
+  await handleZone(request,judge,'admin_announcements',{env,readDeviceState:approved,verifyLogin:async()=>({kind:'judge',userId:a}),fetcher:never});
   assert.equal(judge.code,403);
   const allowed=reply();
-  await handleZone(request,allowed,'admin_announcements',{env,verifyLogin:verify(a),fetcher:async(url,options)=>{
+  await handleZone(request,allowed,'admin_announcements',{env,readDeviceState:approved,verifyLogin:verify(a),fetcher:async(url,options)=>{
     assert.equal(url.searchParams.get('id'),'eq.class-notice'); assert.equal(options.method,'PATCH');
     return Response.json([{id:'class-notice',title:'fixture',body:'fixture'}]);
   }});
@@ -84,15 +86,15 @@ test('notes use verified owner and exact API path', async () => {
   Object.assign(process.env,{SUPABASE_URL:env.SUPABASE_URL,SUPABASE_SECRET_KEY:env.SUPABASE_SECRET_KEY});
   try {
     const req={method:'GET',url:'/api/notes/'+noteId,query:{id:noteId},headers:auth};
-    const own=reply(); await handleNotes(req,own,true,{verifyLogin:verify(a),fetcher:async url=>{
+    const own=reply(); await handleNotes(req,own,true,{readDeviceState:approved,verifyLogin:verify(a),fetcher:async url=>{
       assert.equal(url.searchParams.get('owner_id'),'eq.'+a); assert.equal(url.searchParams.get('id'),'eq.'+noteId);
       return Response.json([{id:noteId,owner_id:a,title:'fixture',content:'fixture'}]);
     }}); assert.equal(own.code,200);
-    const other=reply(); await handleNotes(req,other,true,{verifyLogin:verify(b),fetcher:async url=>{
+    const other=reply(); await handleNotes(req,other,true,{readDeviceState:approved,verifyLogin:verify(b),fetcher:async url=>{
       assert.equal(url.searchParams.get('owner_id'),'eq.'+b); return Response.json([]);
     }}); assert.equal(other.code,404);
-    const wrong=reply(); await handleNotes(req,wrong,true,{verifyLogin:verify(b),fetcher:async()=>Response.json([{id:noteId,owner_id:a,title:'fixture',content:'fixture'}])}); assert.equal(wrong.code,403);
-    const query=reply(); await handleNotes({...req,url:req.url+'?id='+b},query,true,{verifyLogin:verify(a),fetcher:never}); assert.equal(query.code,400);
-    const spoof=reply(); await handleNotes({...req,method:'PUT',body:{title:'fixture',body:'fixture',role:'instructor'}},spoof,true,{verifyLogin:verify(a),fetcher:never}); assert.equal(spoof.code,403);
+    const wrong=reply(); await handleNotes(req,wrong,true,{readDeviceState:approved,verifyLogin:verify(b),fetcher:async()=>Response.json([{id:noteId,owner_id:a,title:'fixture',content:'fixture'}])}); assert.equal(wrong.code,403);
+    const query=reply(); await handleNotes({...req,url:req.url+'?id='+b},query,true,{readDeviceState:approved,verifyLogin:verify(a),fetcher:never}); assert.equal(query.code,400);
+    const spoof=reply(); await handleNotes({...req,method:'PUT',body:{title:'fixture',body:'fixture',role:'instructor'}},spoof,true,{readDeviceState:approved,verifyLogin:verify(a),fetcher:never}); assert.equal(spoof.code,403);
   } finally { for(const [key,value] of Object.entries(old)) {if(value===undefined)delete process.env[key];else process.env[key]=value;} }
 });
