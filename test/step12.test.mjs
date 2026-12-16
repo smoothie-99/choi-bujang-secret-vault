@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {handleOperations,sanitizeSummary} from '../src/operations-api.mjs';
+import {handleOperations,sanitizeSummary,operatorCheck} from '../src/operations-api.mjs';
 import {CASES,emptyRecords,measure,mergeRecords} from '../public/evidence.mjs';
 const cfg=JSON.parse(readFileSync(new URL('../aleph.config.json',import.meta.url)));
 const user='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002',commit='a'.repeat(40);
@@ -9,7 +9,7 @@ const env={SUPABASE_URL:new URL(cfg.identityProvider.issuer).origin,SUPABASE_SEC
 const req={method:'GET',url:'/api/operations',headers:{authorization:'Bearer fixture'}};
 const reply=()=>({headers:{},setHeader(k,v){this.headers[k]=v},status(n){this.code=n;return this},json(v){this.body=v;return this}});
 const sample={approvals:{pending:1,approved:2,revoked:3,rejected:0,inactive:1},recovery:{snapshots:2,verified:2,restores:4,latestBackupAt:null,latestRestoreAt:null}};
-const deps={env,verifyLogin:async()=>({kind:'student',userId:user}),readDeviceState:async()=>({status:'approved'}),fetcher:async()=>Response.json(sample)};
+const deps={log:()=>{},env,verifyLogin:async()=>({kind:'student',userId:user}),readDeviceState:async()=>({status:'approved'}),fetcher:async()=>Response.json(sample)};
 test('operations requires authenticated allowlisted student and approved session before DB access',async()=>{
  let calls=0;const never=async()=>{calls++;throw Error('unexpected')};
  for(const [request,override,status,error] of [
@@ -85,4 +85,23 @@ test('shared starter function preserves both 501 responses and the twelve-functi
   assert.equal(res.code,501);assert.deepEqual(res.body,{error});assert.equal(res.headers['Cache-Control'],'no-store');
  }
  const res=reply();handler({query:{kind:'unknown'}},res);assert.equal(res.code,404);
+});
+
+test('operator diagnostics identify missing, malformed and unmatched configuration without exposing identifiers',async()=>{
+ const identity={kind:'student',userId:user};
+ for(const [value,present,configured,valid,matched] of [
+  [undefined,false,0,0,false],['',false,0,0,false],['not-a-uuid',true,1,0,false],
+  [other,true,1,1,false],['  '+user+'  ',true,1,1,true],[other+', '+user,true,2,2,true]
+ ]){
+  const result=operatorCheck(identity,{OPERATIONS_USER_IDS:value});
+  assert.equal(result.operatorEnvPresent,present);assert.equal(result.configuredOperatorCount,configured);
+  assert.equal(result.validOperatorCount,valid);assert.equal(result.operatorMatched,matched);assert.equal(result.allowed,matched);
+  assert.equal(JSON.stringify(result).includes(user),false);assert.equal(JSON.stringify(result).includes(other),false);
+ }
+ assert.equal(operatorCheck({kind:'judge',userId:user},env).allowed,false);
+ const logs=[],res=reply();
+ await handleOperations(req,res,{...deps,env:{...env,OPERATIONS_USER_IDS:other},log:v=>logs.push(v),fetcher:async()=>{throw Error('must not access DB')}});
+ assert.equal(res.code,403);assert.deepEqual(res.body,{error:'OPERATOR_REQUIRED'});
+ assert.equal(logs.length,1);const log=JSON.parse(logs[0]);assert.equal(log.event,'operator_authorization_check');assert.equal(log.requestId,res.headers['X-Request-Id']);
+ assert.equal(log.operatorMatched,false);assert.equal(logs[0].includes(user),false);assert.equal(logs[0].includes(other),false);assert.equal(logs[0].includes('fixture'),false);
 });
