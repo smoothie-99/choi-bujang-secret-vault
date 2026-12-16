@@ -1,6 +1,40 @@
-# BYTE BACK 방어전 R5 — 11단계 나만의 접속 앱
+# BYTE BACK 방어전 R5 — 12단계 탈환 작전실
 
 이 저장소는 1단계에서 학생 본인이 GitHub 저장소와 Vercel 배포를 만드는 출발점입니다. 1단계의 메모 네 건은 가상 자료이며 2단계에서 학습용 DB로 옮겼습니다. 실제 학생 자료, 토큰, 비밀키를 넣지 마세요.
+
+## 12단계 저장점 — 탈환 작전실 및 재현 안내
+
+### 구성과 출처
+- 제공 엔진: ALEPH SDP 엔진 및 운영 심판, 교육 과정의 계약 docs/DECIDER_REQUEST.md와 docs/DETECT_EVENTS.md. 엔진 자체는 이 저장소에서 구현하거나 배포하지 않습니다. 운영 엔진의 사건 전달/회수 집행 및 공식 41종 결과 수신 API 계약은 제공되지 않았으므로 미확인으로 표시합니다.
+- 학생 작업: src/decider.mjs, src/detect.mjs, XDR 연습 모듈, Vercel 자료 API·Supabase 인증/권한, 정책/메모 복구, 세션 승인, PWA 및 12단계 운영 요약/실측 증적. 기존 판정기·탐지기·judgeIssuer·허용 경로는 유지합니다. API의 기존 심판 서명 인증 채널과 자체 학생 세션 승인 방식은 구분합니다.
+- 신뢰 경계: 브라우저 → Vercel 인증·세션 승인·소유권 검사 → 서버 전용 Supabase RPC/REST. ALEPH SDP 엔진 → 계약 검증된 판정기/탐지기(실제 사건 전달 별도). AI 및 침해 정보 API는 별도 패키징 시작 틀의 501 미구현 기능입니다.
+- 작전실 GET /api/operations는 검증된 학생 계정, OPERATIONS_USER_IDS 서버 허용 목록, 기존 세션 승인 모두 요구합니다. SQL RPC는 집계 건수, 무결성 확인 건수, 백업/복구 시각만 반환합니다. 요청 ID와 UTC 및 배포 커밋을 기록하며 원문·계정 ID·비밀값은 반환하지 않습니다. 정책 복구 기준 커밋은 기존 10단계 사본의 고정 버전이며 현재 로컬 trial 복원 실측값이 아닙니다. 탐지 실제 사건/제안 건수는 미확인입니다.
+- 브라우저는 보호된 API와 /aleph.json의 배포 커밋 및 응답 ID 일치를 확인한 뒤 화면에 표시합니다. 연결/승인 실패 또는 오프라인 시 화면과 메모리 증적을 비웁니다. 15초 간격 재조회 및 만료 검사. 브라우저 기록은 메모리만 사용하며 명시적 JSON 내보내기만 제공합니다.
+
+### 배포 함수 수 제한 대응
+- 프레임워크 없는 Vercel Hobby 배포에서 함수 13개가 확인되어, 배포 실패의 유력 원인인 함수 수 제한을 해소하기 위해 미구현 AI/침해 정보 API를 api/starter/[kind].js 한 함수로 통합했습니다. 기존 /api/ai 및 /api/threat-intel URL은 rewrite로 보존하며 각각 기존 501 오류와 no-store를 유지합니다. 기존 인증·판정·탐지·복구·작전실 API는 변경하지 않습니다. 실제 배포 실패 원인은 로그에 명시되지 않았으므로 재배포로 확인합니다.
+- npm run test:step12에서 함수 12개 및 두 501 응답을 추가 검증합니다. Preview에서 두 기존 URL의 HTTP 501 및 오류 코드를 확인합니다. package/baseline-functions.json은 원본 시작 틀의 기록입니다.
+
+### 설치·설정·실행
+1. Git 및 Node.js 22 이상을 준비하고 저장소를 clone, git rev-parse HEAD로 검사 커밋을 확인하고 npm install. 로컬 공개 빌드 확인은 node scripts/build-public.mjs --local. 일반 npm run build는 Vercel Git/배포 시스템 환경변수가 필요합니다. 이 저장소는 npm start 기반 로컬 서버가 아닙니다.
+2. 기존 Supabase 프로젝트는 1~11단계 테이블·정책·복구 사본을 유지하고 sql/12-operations.sql만 관리자 SQL Editor에서 적용합니다. 새 학습 DB는 notes(id UUID PK, title/content text NOT NULL, owner_id UUID nullable, created_at timestamptz default now())를 먼저 만들고 가상 자료만 준비합니다. SQL 03 → 04 → 05 → 08 → 10 → 11 → 12 순서로 적용합니다. 04의 직접 권한이 05에서 회수되는 순서를 지키며 기존 운영 DB에 04를 다시 적용하지 않습니다. 지정 B 복구 시험이 필요한 새 DB에만 10-seed-local-recovery.sql을 별도로 적용합니다.
+3. Vercel 기존 프로젝트의 환경변수 SUPABASE_URL(프로젝트 URL), SUPABASE_SECRET_KEY(서버 전용 키), SUPABASE_PUBLISHABLE_KEY(서버 인증 API 키), RECOVERY_B_USER_ID(시험 B UID), 필요 시 INSTRUCTOR_USER_IDS(공지 관리자 UID 목록), 신규 OPERATIONS_USER_IDS(작전실 운영 관리자 UID 목록)를 설정합니다. 실제 값은 공식 비밀 입력란에만 입력하고 Git·문서·증적에 넣지 않습니다. 운영 관리자 목록은 별개이며 빈 목록이면 모두 거부합니다.
+4. Vercel Git 배포에서 public 출력 및 기존 build 설정을 사용합니다. /aleph.json의 step, repoUrl, commit과 로컬 HEAD를 대조합니다. 접속 앱에서 운영 관리자 시험 계정으로 로그인하고 승인 요청 → DB 관리자 승인 → 상태 새로고침 → 탈환 작전실 링크 또는 /operations.html. 별도 접속 프로그램이 필요하지 않습니다. 설치 여부는 승인 증거가 아닙니다.
+5. 운영 엔진 실행/중지는 교육 과정 제공 ALEPH SDP 엔진 안내에 따릅니다. 저장소에 실제 엔진 실행 명령 또는 운영 접속 정보가 없어 임의 명령을 제공하지 않습니다. 학생 판정/탐지 자체 시험은 npm run decider:test, npm run detect:test, npm run fixture:7로 재현합니다.
+
+### 실측과 증적
+- npm run test:step12 및 기존 fixture:7, decider:test, detect:test, test:r5, node --test test/step8.test.mjs test/step9.test.mjs test/step10.test.mjs test/step11.test.mjs. npm run build는 배포 환경에서 실행합니다.
+- 배포 후 작전실에서 공개 + 승인 읽기 시험을 실행하고 실측 JSON을 내보냅니다. 고정 경로·HTTP 상태·응답 형태를 검사하며 메모 본문이나 토큰을 기록하지 않습니다. 서버 X-Request-Id 또는 X-Vercel-Id가 있을 때만 서버 ID로 기록하고, 없으면 자체 실행 ID와 구별합니다. 정상·금지·통신 오류·미실행을 분리합니다. 브라우저의 Origin 제한 때문에 refresh 관련 교차 Origin 시험은 CLI에서 실행합니다.
+- CLI: npm run operations:check -- public / approved / pending / revoked (한 모드씩). 승인/대기/회수는 해당 시험 세션의 유효 액세스 토큰을 로컬 ALEPH_TEST_TOKEN 환경변수에만 일시 입력합니다. approved 모드의 foreign_note는 타 시험 계정의 가상 메모 UUID를 ALEPH_FOREIGN_NOTE_ID로 지정한 경우만 실행합니다. 실제 소유권이 다른 시험 자료인지 관리자가 먼저 확인합니다. 대기/회수 모드는 매 시험 직전 세션 상태를 확인하고 일치하지 않으면 미실행으로 남깁니다. 대기 복구 시험은 실제 복구 사본이 없는 예약 UUID를 사용합니다. 시험 후 환경변수를 unset합니다. CLI는 고정 배포 주소만 사용하고 실행 전후 커밋을 대조하며 artifacts/operations-*.json에 가린 증적 및 SHA-256 지문을 생성합니다. 지문은 자체 변경 확인용이지 서명된 공식 증거가 아닙니다.
+- 각 실행은 별개 증적이며 미실행 행은 NOT RUN입니다. 총 28개 자체 HTTP 항목을 정의했으며 공식 41종과 대응한다고 주장하지 않습니다. 기존 bundle의 직접 점검 최대 20건 및 응답 형식은 유지합니다. 1~11단계의 과거 시험 결과는 아래 단계 기록에 남기고 현재 배포에서 다시 실행하지 않은 항목은 현재 통과로 집계하지 않습니다. 실제 복구 쓰기·CRUD·원본 DB 및 XDR 모의 시험은 기존 단계별 안내에서 별도 수행합니다.
+- 서버 SQL Editor에서 SELECT public.operations_summary();를 실행하고 화면의 승인/회수·백업/복구 집계와 비교합니다. 시각 차이로 값이 변경될 수 있으므로 상태 변경을 멈춘 상태에서 다시 조회합니다. 공식 공격 41종은 제공 심판에 제출하여 별도로 확인합니다.
+
+### 중지·복구
+- 작전실 연결 중지: 화면 닫기 또는 자료실 로그아웃, 운영 관리자 목록에서 해당 UID 제외 후 배포, 지정 세션 승인 회수. 승인 회수는 11단계 SQL의 정확한 요청 ID/소유자 조건을 사용합니다. 브라우저 상태만 바꾸지 않습니다. 전체 공개 서비스 중지는 Vercel 프로젝트의 배포/접근 제어를 운영자가 관리하며 기존 DB 삭제를 하지 않습니다.
+- 이전 코드 복구: 정상 확인한 Git 커밋과 배포를 확인해 Vercel의 이전 배포로 되돌립니다. DB 스키마 호환 및 접근 정책을 먼저 확인합니다. 정책 사본 복원은 npm run policy:backup → policy:simulate → policy:plan → policy:restore -- --confirm (새 clone, 격리 trial만 수정). 기존 운영 정책·감사 이력은 변경하지 않습니다.
+- 자료 복구: 승인된 지정 B가 POST /api/restore로 지정 가상 메모 ID만 복원하고 10단계 SQL의 ID·소유자·해시·감사 기록을 확인합니다. 운영 사본을 임의로 덮어쓰지 않습니다. 복구 후 정상·금지 요청 및 배포 커밋 재검증.
+- 저장점 전 확인: 구현 커밋 e80ed0b522759899b24f9949dea51efdd23f88a8 기준 학생이 STEP 1~8 완료를 보고했습니다. 브랜치 최신화, 신규 및 기존 Node 회귀 시험, SQL 적용 및 RPC 권한/집계 확인, Vercel 운영 관리자 환경변수 등록, 로컬 공개 빌드 및 새 clone npm install 시험을 포함합니다. 개별 명령 로그와 집계 숫자는 이번 보고에 첨부되지 않았으므로 별도로 실측한 수치처럼 기록하지 않습니다.
+- 저장점 변경은 README 기록 갱신뿐입니다. Production 배포 커밋 대조, 작전실 접근 통제 및 SQL/API/화면 대조, 현재 배포의 통합 HTTP 시험, 최종 제출 묶음, 12단계 공식 심판 및 41종 총공세는 이후 확인할 항목입니다.
 
 ## 11단계 저장점 — 나만의 접속 앱을 완성합니다
 
@@ -11,7 +45,7 @@
 - 운영 측 서명 및 실행 범위 검증을 거친 기존 judge 인증 채널은 자체 학생 세션 등록과 별개로 유지합니다. judge 토큰으로 승인 신청은 금지합니다. 이 예외는 공식 심판과 기존 합성 시험 자료 API의 호환성을 위해 선택했으며 실제 기기 승인을 입증하지 않습니다. src/decider.mjs의 deviceRegistered는 여전히 운영 엔진이 검증하여 전달한 값만 사용하며 임의 브라우저 상태를 넣지 않습니다. 기존 RULE_IDS 3개, allowedRoutes 4개, restoreRoute, detect 함수 및 judgeIssuer는 변경하지 않습니다.
 - 재현: npm install, node --test test/step11.test.mjs, npm run fixture:7, npm run decider:test, npm run detect:test, npm run test:r5, node --test test/step8.test.mjs test/step9.test.mjs test/step10.test.mjs. 기존 소유권/복구 모의 시험은 명시적인 승인 mock을 사용하고, 신규 시험은 직접 미승인 요청을 검사합니다. 새 clone에서 설치와 시험 반복. 기존 패키징 시작 틀 전용 test:package의 API 목록은 이번 단계의 검증 대상이 아닙니다.
 - 배포 전 SQL 적용 후 로그인 → 미등록 및 자료 없음 확인 → 승인 요청 → pending 및 자료 없음 확인 → 관리자 승인 → 상태 새로고침 → 기존 자료실 및 CRUD 확인. 승인 대기 중 실제 보호 API HTTP 403, 승인 후 본인 메모 200/타인 404, 다른 새 로그인 세션은 별도 대기, 관리자 회수 후 403 및 화면 잠김을 확인합니다. 설치형 화면, 오프라인 안내, 브라우저 저장소/캐시도 직접 확인합니다. B 복구는 승인된 세션의 유효 토큰으로 지정 가상 메모만 시험합니다.
-- 배포 후 node scripts/device-check.mjs로 공개 manifest·아이콘·화면·worker 및 비인증 등록 GET/POST 총 7개 HTTP 점검을 실행합니다. step 11 및 기존 bundle 직접 점검 최대 20개 제한 때문에 신규 공개 점검은 별도 명령으로 분리했습니다. npm run bundle은 기존 20개(공개 anon 키 제공 시) HTTP 시험을 유지하며 인증된 승인 시험은 별도 결과를 기록합니다. 학생 보고 기준 SQL 적용 및 RLS/테이블/RPC 권한 확인, 로컬 45건 회귀 시험, 로컬 PWA 빌드 확인을 완료했습니다. 새 clone의 npm install은 10개 패키지 설치, 취약점 0건으로 종료했고 신규 시험 6/6, 판정기 4/4, 탐지기 6/6, step 11, Exit Code 0을 제공된 로그에서 확인했습니다. 이후 Production 승인·회수·오프라인 실증과 공개 HTTP 7건 점검을 진행했습니다. 아래 결과를 참고하세요. 최종 묶음 및 공식 심판은 미실행입니다.
+- 배포 후 node scripts/device-check.mjs로 공개 manifest·아이콘·화면·worker 및 비인증 등록 GET/POST 총 7개 HTTP 점검을 실행합니다. step 11 및 기존 bundle 직접 점검 최대 20개 제한 때문에 신규 공개 점검은 별도 명령으로 분리했습니다. npm run bundle은 기존 20개(공개 anon 키 제공 시) HTTP 시험을 유지하며 인증된 승인 시험은 별도 결과를 기록합니다. 학생 보고 기준 SQL 적용 및 RLS/테이블/RPC 권한 확인, 로컬 45건 회귀 시험, 로컬 PWA 빌드 확인을 완료했습니다. 새 clone의 npm install은 10개 패키지 설치, 취약점 0건으로 종료했고 신규 시험 6/6, 판정기 4/4, 탐지기 6/6, step 11, Exit Code 0을 제공된 로그에서 확인했습니다. 이후 Production 승인·회수·오프라인 실증과 공개 HTTP 7건 점검을 진행했습니다. 아래 결과를 참고하세요. 이후 학생이 최종 묶음 20/20 및 11단계 공식 심판 통과를 보고했습니다.
 
 ### 11단계 Production 실증 결과
 
@@ -27,7 +61,7 @@
 | 브라우저 저장소 | 학생이 확인 완료 보고; 개별 저장소 출력 및 쿠키 보안 속성의 최종 결과는 별도 미확인 |
 | 공개 HTTP 검사 | manifest, 192 PNG, 512 PNG, 공개 화면, worker 각 200 PASS; 비인증 승인 GET/POST 각 401 PASS; 총 7/7, Exit Code 0 |
 
-승인 후 CRUD 전체, 새 로그인 세션 분리, 실제 PWA 설치·독립 창 실행 및 쿠키 속성은 안내한 시험 항목이나 개별 결과 로그가 별도로 제공되지는 않았습니다. 공개 HTTP 검사는 실제 설치 또는 인증 승인 증거를 대신하지 않습니다. 이번 구현은 서버 로그인 세션 승인으로 물리 기기 소유 증명 및 운영 엔진의 실제 기기 등록과 구분합니다. 최종 문서 PR 병합 후 main/Production 커밋을 대조하고 npm run bundle을 실행합니다. 문서만 변경한 최종 커밋의 changedFiles는 README.md 한 개이며 전체 구현은 PR #14에 보존됩니다. 제출 묶음과 공식 심판 판정은 미확인입니다.
+승인 후 CRUD 전체, 새 로그인 세션 분리, 실제 PWA 설치·독립 창 실행 및 쿠키 속성은 안내한 시험 항목이나 개별 결과 로그가 별도로 제공되지는 않았습니다. 공개 HTTP 검사는 실제 설치 또는 인증 승인 증거를 대신하지 않습니다. 이번 구현은 서버 로그인 세션 승인으로 물리 기기 소유 증명 및 운영 엔진의 실제 기기 등록과 구분합니다. 최종 문서 PR 병합 후 main/Production 커밋을 대조하고 npm run bundle을 실행합니다. 문서만 변경한 최종 커밋의 changedFiles는 README.md 한 개이며 전체 구현은 PR #14에 보존됩니다. 이후 학생이 main 1d60af2에서 제출 묶음 20건 일치 및 11단계 공식 심판 통과를 보고했습니다.
 
 ## 10단계 저장점 — 백업에서 자료실을 되살립니다
 

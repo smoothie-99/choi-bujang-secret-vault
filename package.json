@@ -14,7 +14,9 @@
     "policy:backup": "node scripts/policy-recovery.mjs backup",
     "policy:simulate": "node scripts/policy-recovery.mjs simulate",
     "policy:plan": "node scripts/policy-recovery.mjs plan",
-    "policy:restore": "node scripts/policy-recovery.mjs restore"
+    "policy:restore": "node scripts/policy-recovery.mjs restore",
+    "operations:check": "node scripts/operations-check.mjs",
+    "test:step12": "node --test test/step12.test.mjs"
   },
   "engines": {
     "node": ">=22"
