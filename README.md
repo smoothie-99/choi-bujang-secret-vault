@@ -186,6 +186,14 @@
 4. 로컬 main 최신화 및 Git 상태 정리 후 bundle-notes.json의 explanation을 갱신합니다. 필요 시 기존 공개 anon 키를 로컬 환경변수로만 지정하고 `npm run bundle`을 실행합니다. artifacts/submission.json은 커밋하지 않습니다. 실제 미등록 기기 공격과 최종 점수는 심판이 검증합니다.
 5. 학생 로컬 검증 완료: npm run decider:test 등록/미등록 2건 통과, 직접 호출 6건(허용 1, 거부 5) 기대 결과 일치, npm run test:r5 10건 통과, 별도 새 clone npm install 종료 코드 0 및 decider:test 재실행 통과, step 6 확인. 직접 호출 출력과 학생의 시험 통과 보고를 근거로 기록합니다. 이후 학생이 main 커밋 7dd34b1에서 제출 묶음 생성과 Production HTTP 자체 점검 14건의 기대 결과 일치를 확인했습니다. 화면 회귀 및 공식 심판 점수는 별도 확인되지 않았습니다.
 
+## 보너스 xdr-06 저장점 — 데이터 외부 유출 탐지
+
+- `xdr/exfiltration/read-alerts.mjs`: 원본 경보 30건에서 시각·출발 주소·가상 계정·규칙 수준·설명만 추출하고 민감정보 의심 값은 마스킹합니다.
+- `patterns.json` 및 독립 `decide.mjs`: MITRE T1041, T1048 근거. 낯선 목적지, 대량 전송, 반복 및 시간 외 압축 전송, 낯선 포트, 전체 자료 반출을 복합 판단합니다. 실습 기준은 50,000,000 bytes, 100 files, 반복 5회이며, 실제 업무 기준선 또는 통계적 공격 확률이 아닙니다. 실패·미전송과 알려진 목적지 단독 대량 전송은 차단하지 않습니다. 판단 모듈은 import, 네트워크, 파일 I/O 없이 동작합니다.
+- `respond.mjs`: 기존 판정기의 deny/step_up을 유지하고 별도로 검증된 목적지에만 15분 임시 거부 후보를 적용합니다. 정상·애매한 목적지는 fixture 재생에서 보호합니다. 근거 경보 번호와 만료 시각, 가린 알림 로그를 관리합니다. 운영 엔진 계약에는 검증된 목적지 및 추가 이유 코드 등록이 없어 실제 외부 전송 차단은 미연동입니다.
+- 재현: `node xdr/exfiltration/read-alerts.mjs` (30줄), `node xdr/exfiltration/respond.mjs` (로컬 연결 시험), `npm run xdr:run -- exfiltration` (result.json 갱신).
+- 저장점 검증: 원본 경보와 실제 판단 함수 실행 block 10, alert 10, record 10, 정상 오차단 0. 모의 I/O 연결 시험에서 임시 목적지 8개, 공격 10건 거부, 그 외 거부 0, 알림 20건, 보호 목적지 제외, 15분 만료 및 기존 deny/step_up 보존 확인. 실제 npm/파일 로그 실행과 공식 심판은 학생 확인 대상입니다. 원본 경보, 기존 판정기 및 다른 모듈, 단계 설정은 변경하지 않습니다.
+
 ## 보너스 xdr-05 저장점 — 권한 상승 탐지
 
 - `xdr/privilege/read-alerts.mjs`: 원본 26건에서 시각·출발 주소·가상 계정·규칙 수준·설명만 추출합니다. 민감 표현이 포함된 설명은 마스킹합니다.

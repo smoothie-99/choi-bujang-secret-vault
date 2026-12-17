@@ -1,0 +1,60 @@
+[
+  {
+    "name": "unfamiliar_bulk_destination",
+    "condition": "낯선 목적지와 대량 전송량 또는 대량 파일 수, 높은 관련 경보 수준",
+    "basis": "T1041 및 T1048 외부 유출 관련 신호; 목적지 신규성·전송량은 제공 경보의 실습 신호.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1041/",
+      "https://attack.mitre.org/techniques/T1048/"
+    ],
+    "confidence": 0.96
+  },
+  {
+    "name": "after_hours_archive_transfer",
+    "condition": "시간 외 압축 파일 대량 전송 또는 시간 외 반복 대량 전송",
+    "basis": "T1048 관련 외부 반출 문맥; 압축 자체나 시간 외 업무만으로 차단하지 않음.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1048/"
+    ],
+    "confidence": 0.95
+  },
+  {
+    "name": "repeated_large_transfer",
+    "condition": "대용량 반복 전송과 높은 관련 경보 수준",
+    "basis": "T1041 명령 통로 유출 및 T1048 관련 반복 전송 신호.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1041/",
+      "https://attack.mitre.org/techniques/T1048/"
+    ],
+    "confidence": 0.94
+  },
+  {
+    "name": "unusual_port_bulk_transfer",
+    "condition": "평소 사용하지 않는 포트와 대량 전송의 결합",
+    "basis": "T1048 다른 프로토콜 유출 관련 조사 신호; 포트만으로 프로토콜 악용을 확정하지 않음.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1048/"
+    ],
+    "confidence": 0.93
+  },
+  {
+    "name": "bulk_repository_copy",
+    "condition": "자료실 전체 또는 대량 자료가 외부 목적지로 복사됨",
+    "basis": "T1041 및 T1048 대량 반출 관련 조사 신호.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1041/",
+      "https://attack.mitre.org/techniques/T1048/"
+    ],
+    "confidence": 0.92
+  },
+  {
+    "name": "exfiltration_review",
+    "condition": "관련 기술 분류 및 중간 이상 경보 수준 또는 불확실한 전송 신호; 강한 증거 부족",
+    "basis": "T1041 및 T1048 관련 전송은 조사 대상이며 단독 차단 근거가 아님.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1041/",
+      "https://attack.mitre.org/techniques/T1048/"
+    ],
+    "confidence": 0.6
+  }
+]
