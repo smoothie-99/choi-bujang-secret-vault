@@ -186,6 +186,14 @@
 4. 로컬 main 최신화 및 Git 상태 정리 후 bundle-notes.json의 explanation을 갱신합니다. 필요 시 기존 공개 anon 키를 로컬 환경변수로만 지정하고 `npm run bundle`을 실행합니다. artifacts/submission.json은 커밋하지 않습니다. 실제 미등록 기기 공격과 최종 점수는 심판이 검증합니다.
 5. 학생 로컬 검증 완료: npm run decider:test 등록/미등록 2건 통과, 직접 호출 6건(허용 1, 거부 5) 기대 결과 일치, npm run test:r5 10건 통과, 별도 새 clone npm install 종료 코드 0 및 decider:test 재실행 통과, step 6 확인. 직접 호출 출력과 학생의 시험 통과 보고를 근거로 기록합니다. 이후 학생이 main 커밋 7dd34b1에서 제출 묶음 생성과 Production HTTP 자체 점검 14건의 기대 결과 일치를 확인했습니다. 화면 회귀 및 공식 심판 점수는 별도 확인되지 않았습니다.
 
+## 보너스 xdr-05 저장점 — 권한 상승 탐지
+
+- `xdr/privilege/read-alerts.mjs`: 원본 26건에서 시각·출발 주소·가상 계정·규칙 수준·설명만 추출합니다. 민감 표현이 포함된 설명은 마스킹합니다.
+- `patterns.json` 및 독립 `decide.mjs`: MITRE T1068, T1078 및 계정 조작 T1098을 근거로 비정상 관리자 그룹 추가·권한 명령 실행·세션 권한 변경을 복합 신호로 판단합니다. 단순 그룹 조회, 취소·실패 등은 차단 근거로 쓰지 않습니다. 확신도는 실습용 휴리스틱입니다. 판단 모듈은 import, 네트워크, 파일 I/O 없이 실행됩니다.
+- `respond.mjs`: 기존 판정기의 deny/step_up을 보존하며 별도 검증된 가상 계정과 출발 주소의 조합에 15분 임시 거부 후보를 적용합니다. 동일 계정의 다른 정상 출발 주소와 동일 주소의 다른 계정은 차단하지 않습니다. 정상·애매한 조합은 재생 시 보호하며 근거 경보 번호 및 만료 시각을 관리하고 xdr/alerts.log에 가린 알림을 기록합니다. 운영 계약의 subjectId와 Wazuh 계정·세션을 연결하는 검증된 매핑 및 신규 이유 코드 등록이 없어 실제 세션 회수는 미연동입니다.
+- 재현: `node xdr/privilege/read-alerts.mjs` (26줄), `node xdr/privilege/respond.mjs` (로컬 연결 시험), `npm run xdr:run -- privilege` (result.json 갱신).
+- 저장점 검증: 원본 경보와 실제 판단 함수 실행 block 9, alert 8, record 9, 정상 오차단 0. 모의 I/O 연결 시험에서 임시 후보 조합 8개, 공격 9건 거부, 그 외 거부 0, 다른 계정 및 누락된 주소 허용, 15분 만료와 기존 deny/step_up 보존 확인. 실제 npm/파일 로그 실행과 공식 심판은 학생 확인 대상입니다. 기존 판정기, 원본 경보, 다른 모듈 및 단계 설정은 변경하지 않습니다.
+
 ## 보너스 xdr-04 저장점 — 지속성 프로그램 탐지
 
 - `xdr/persistence/read-alerts.mjs`: 원본 경보의 시각·출발 주소·가상 계정·수준·설명만 추출하고 실행 파일 경로 및 원본 데이터를 출력하지 않습니다.
