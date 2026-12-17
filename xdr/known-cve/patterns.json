@@ -1,0 +1,32 @@
+[
+  {
+    "name": "jndi_remote_lookup",
+    "condition": "요청 머리글 또는 인자에 완결된 JNDI 원격 조회 구문이 존재",
+    "basis": "CVE-2021-44228의 JNDI 원격 조회 악용 형태와 T1190 공개 앱 악용에 근거.",
+    "source": [
+      "https://nvd.nist.gov/vuln/detail/CVE-2021-44228",
+      "https://attack.mitre.org/techniques/T1190/"
+    ],
+    "confidence": 0.96
+  },
+  {
+    "name": "cve_probe_indicator",
+    "condition": "CVE 번호, Log4Shell/JNDI 관련 단어, 불완전 조회 구문 또는 관련 점검 도구 흔적만 존재",
+    "basis": "CVE-2021-44228 관련 탐색은 T1190의 사전 신호일 수 있으나 악용 자체를 입증하지 않음.",
+    "source": [
+      "https://nvd.nist.gov/vuln/detail/CVE-2021-44228",
+      "https://attack.mitre.org/techniques/T1190/"
+    ],
+    "confidence": 0.65
+  },
+  {
+    "name": "exploit_rule_context",
+    "condition": "T1190 경보와 Wazuh 수준 5 이상이 함께 존재하지만 완결된 악용 구문은 없음",
+    "basis": "T1190 공개 앱 악용 분류 및 제공 경보의 수준을 보조 신호로 사용하며 단독 차단하지 않음.",
+    "source": [
+      "https://nvd.nist.gov/vuln/detail/CVE-2021-44228",
+      "https://attack.mitre.org/techniques/T1190/"
+    ],
+    "confidence": 0.55
+  }
+]
