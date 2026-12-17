@@ -186,6 +186,14 @@
 4. 로컬 main 최신화 및 Git 상태 정리 후 bundle-notes.json의 explanation을 갱신합니다. 필요 시 기존 공개 anon 키를 로컬 환경변수로만 지정하고 `npm run bundle`을 실행합니다. artifacts/submission.json은 커밋하지 않습니다. 실제 미등록 기기 공격과 최종 점수는 심판이 검증합니다.
 5. 학생 로컬 검증 완료: npm run decider:test 등록/미등록 2건 통과, 직접 호출 6건(허용 1, 거부 5) 기대 결과 일치, npm run test:r5 10건 통과, 별도 새 clone npm install 종료 코드 0 및 decider:test 재실행 통과, step 6 확인. 직접 호출 출력과 학생의 시험 통과 보고를 근거로 기록합니다. 이후 학생이 main 커밋 7dd34b1에서 제출 묶음 생성과 Production HTTP 자체 점검 14건의 기대 결과 일치를 확인했습니다. 화면 회귀 및 공식 심판 점수는 별도 확인되지 않았습니다.
 
+## 보너스 xdr-04 저장점 — 지속성 프로그램 탐지
+
+- `xdr/persistence/read-alerts.mjs`: 원본 경보의 시각·출발 주소·가상 계정·수준·설명만 추출하고 실행 파일 경로 및 원본 데이터를 출력하지 않습니다.
+- `patterns.json` 및 독립 `decide.mjs`: MITRE T1543, T1053 및 시작 폴더에 해당하는 T1547.001 근거. 높은 경보 수준과 서명 부재·임시 실행 경로·낯선 등록 등 복합 신호를 확인하며 단순 변경 또는 기술 태그만으로 차단하지 않습니다. 확신도는 실습용 휴리스틱입니다. 판단 모듈에는 import, 네트워크, 파일 I/O가 없습니다.
+- `respond.mjs`: 기존 ZTNA 판정기의 deny/step_up을 유지하며 허용 요청에 한해 별도 검증된 출발 주소를 15분간 임시 거부하는 로컬 연결 계층입니다. 정상·애매한 사건 주소는 fixture 재생에서 보호합니다. 근거 경보 번호와 만료를 보관하고 xdr/alerts.log에 가린 알림을 기록합니다. agent.name은 모든 사건에서 같아 기기 식별자로 사용하지 않습니다. 운영 엔진에 검증된 기기-출발 주소 매핑과 추가 이유 코드 등록이 제공되지 않아 실제 PC 격리는 미연동입니다.
+- 재현: `node xdr/persistence/read-alerts.mjs` (24줄), `node xdr/persistence/respond.mjs` (로컬 연결 시험), `npm run xdr:run -- persistence` (result.json 갱신).
+- 저장점 검증: 원본 경보와 실제 판단 함수 직접 실행 block 8, alert 8, record 8, 정상 오차단 0. 모의 I/O 연결 시험에서 임시 주소 7개, 공격 8건 거부, 그 외 거부 0, 보호 주소 제외, 15분 만료 및 기존 deny/step_up 보존 확인. 실제 npm/파일 로그 실행과 공식 심판은 학생 로컬 확인 대상입니다. 기존 판정기, 원본 경보, 다른 모듈과 단계 설정을 변경하지 않습니다.
+
 ## 보너스 xdr-03 저장점 — 알려진 취약점 악용 탐지
 
 - `xdr/known-cve/read-alerts.mjs`: 원본 24건에서 시각·출발 주소·가상 계정·규칙 수준·설명만 추출합니다. 요청 원문과 비밀값 의심 정보는 출력하지 않습니다.

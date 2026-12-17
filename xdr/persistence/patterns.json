@@ -1,0 +1,47 @@
+[
+  {
+    "name": "unsigned_service_change",
+    "condition": "서명 없는 서비스 등록 또는 변경과 임시 실행 파일 또는 반복 등록",
+    "basis": "T1543 시스템 프로세스 생성·변경",
+    "source": [
+      "https://attack.mitre.org/techniques/T1543/"
+    ],
+    "confidence": 0.96
+  },
+  {
+    "name": "unfamiliar_scheduled_task",
+    "condition": "낯선 예약 작업 또는 시작 프로그램과 예약 작업의 동일 임시 실행 파일 참조",
+    "basis": "T1053 예약 작업 악용",
+    "source": [
+      "https://attack.mitre.org/techniques/T1053/"
+    ],
+    "confidence": 0.94
+  },
+  {
+    "name": "unexpected_startup_change",
+    "condition": "기준 목록에 없는 시작 폴더 실행 파일 추가",
+    "basis": "T1547.001 시작 폴더 자동 실행",
+    "source": [
+      "https://attack.mitre.org/techniques/T1547/001/"
+    ],
+    "confidence": 0.92
+  },
+  {
+    "name": "unexpected_service_registration",
+    "condition": "기준 목록에 없는 서비스 등록과 임시 실행 파일",
+    "basis": "T1543 서비스 기반 지속성",
+    "source": [
+      "https://attack.mitre.org/techniques/T1543/"
+    ],
+    "confidence": 0.91
+  },
+  {
+    "name": "persistence_review",
+    "condition": "관련 기술 분류 및 중간 이상 경보 수준; 강한 증거 부족",
+    "basis": "T1543 및 T1053 관련 변경은 조사 대상이며 단독 차단 근거가 아님",
+    "source": [
+      "https://attack.mitre.org/techniques/T1543/"
+    ],
+    "confidence": 0.6
+  }
+]
