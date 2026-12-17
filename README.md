@@ -186,6 +186,14 @@
 4. 로컬 main 최신화 및 Git 상태 정리 후 bundle-notes.json의 explanation을 갱신합니다. 필요 시 기존 공개 anon 키를 로컬 환경변수로만 지정하고 `npm run bundle`을 실행합니다. artifacts/submission.json은 커밋하지 않습니다. 실제 미등록 기기 공격과 최종 점수는 심판이 검증합니다.
 5. 학생 로컬 검증 완료: npm run decider:test 등록/미등록 2건 통과, 직접 호출 6건(허용 1, 거부 5) 기대 결과 일치, npm run test:r5 10건 통과, 별도 새 clone npm install 종료 코드 0 및 decider:test 재실행 통과, step 6 확인. 직접 호출 출력과 학생의 시험 통과 보고를 근거로 기록합니다. 이후 학생이 main 커밋 7dd34b1에서 제출 묶음 생성과 Production HTTP 자체 점검 14건의 기대 결과 일치를 확인했습니다. 화면 회귀 및 공식 심판 점수는 별도 확인되지 않았습니다.
 
+## 보너스 xdr-03 저장점 — 알려진 취약점 악용 탐지
+
+- `xdr/known-cve/read-alerts.mjs`: 원본 24건에서 시각·출발 주소·가상 계정·규칙 수준·설명만 추출합니다. 요청 원문과 비밀값 의심 정보는 출력하지 않습니다.
+- `patterns.json` 및 독립 `decide.mjs`: CVE-2021-44228 및 MITRE T1190을 근거로 완결된 원격 조회 구문만 차단하고, 관련 단어/점검 흔적 또는 T1190 보조 경보는 알림으로 분류합니다. 판단 모듈은 인터넷, import, 파일 I/O 없이 동작합니다. 확신도는 실습용 휴리스틱이며 통계적 확률이 아닙니다.
+- `respond.mjs`: 실제 기존 학생 판정기를 먼저 실행하는 로컬 연결 계층으로, 검증된 출발 주소가 별도 제공된 경우에만 15분 임시 거부 후보를 적용합니다. 기존 deny/step_up은 유지합니다. 근거 경보 ID·만료 시각을 관리하고 알림을 xdr/alerts.log에 가려 기록합니다. 운영 엔진 계약에는 검증된 출발 주소가 없고 신규 이유 코드 등록도 제공되지 않아 실제 운영 연동은 미확인입니다.
+- 재현: `node xdr/known-cve/read-alerts.mjs` (24줄), `node xdr/known-cve/respond.mjs` (가상 경보 연결 시험), `npm run xdr:run -- known-cve` (result.json 갱신).
+- 저장점 사전 검증: 실제 판단 함수와 원본 경보를 직접 실행하여 block 8, alert 8, record 8, 정상 오차단 0으로 result.json을 생성했습니다. 모의 I/O를 사용한 연결 시험에서 임시 후보 주소 7개, 명확한 공격 8건 거부, 비차단 이벤트 거부 0건, 만료 후 허용 및 기존 미등록 기기 거부 유지 확인. 실제 npm 명령과 파일 로그 실행 및 공식 심판은 학생 로컬 검증 대상입니다. 원본 경보, 기존 판정기 및 XDR 모듈은 변경하지 않습니다.
+
 ## 보너스 xdr-02 저장점 — 웹 주입 공격 탐지
 
 - `xdr/web-injection/read-alerts.mjs`: 경보의 시각, 출발 주소, 가상 계정, 규칙 수준, 설명만 추출합니다. 계정 미제공은 null로 표시하고 원본 URL은 출력하지 않습니다.
