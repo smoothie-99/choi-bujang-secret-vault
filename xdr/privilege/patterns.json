@@ -1,0 +1,42 @@
+[
+  {
+    "name": "unexpected_admin_membership",
+    "condition": "관리자 그룹 추가·재가입과 높은 경보 수준 및 원격·반복·권한 사용 신호",
+    "basis": "T1078 정상 계정 악용과 T1098 계정 조작의 권한 변경 신호.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1078/",
+      "https://attack.mitre.org/techniques/T1098/"
+    ],
+    "confidence": 0.95
+  },
+  {
+    "name": "abnormal_privileged_execution",
+    "condition": "관리자 명령 실행과 신규 권한·낯선 주소 및 시간·타 계정 권한 사용의 결합",
+    "basis": "T1068 권한 상승 악용 및 T1078 계정 악용 관련 조사 신호; 명령 자체가 취약점 악용 증명은 아님.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1068/",
+      "https://attack.mitre.org/techniques/T1078/"
+    ],
+    "confidence": 0.94
+  },
+  {
+    "name": "unexpected_session_elevation",
+    "condition": "관리자 권한으로 세션 변경 및 낯선 주소 동시 관측",
+    "basis": "T1068 관련 권한 상승 경보와 T1078 계정 사용 문맥.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1068/",
+      "https://attack.mitre.org/techniques/T1078/"
+    ],
+    "confidence": 0.92
+  },
+  {
+    "name": "privilege_review",
+    "condition": "관련 기술 분류와 중간 이상 경보 수준 또는 불확실한 권한 변경; 강한 증거 부족",
+    "basis": "T1068 및 T1078 관련 경보는 조사 신호이며 단독으로 악용을 확정하지 않음.",
+    "source": [
+      "https://attack.mitre.org/techniques/T1068/",
+      "https://attack.mitre.org/techniques/T1078/"
+    ],
+    "confidence": 0.6
+  }
+]
