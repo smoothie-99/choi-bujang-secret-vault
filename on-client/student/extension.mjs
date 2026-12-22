@@ -240,6 +240,15 @@ export function createStudentView() {
         add(section, 'p', '접속 상태: ' + stateText(accessLabels, event.state.access));
         add(section, 'p', '세션 상태: ' + stateText(sessionLabels, event.state.session));
         add(section, 'p', '기기 상태: ' + stateText(deviceLabels, event.state.device));
+        if (Array.isArray(event.supportedActions) && event.supportedActions.length > 0) {
+          add(section, 'h4', '미지원 조치');
+          add(section, 'p', '조치 실행 연결은 준비 중입니다. 아직 지원하지 않는 조치이며 요청을 보내지 않습니다.');
+          for (const action of event.supportedActions) {
+            const button = add(section, 'button', action + ' 미지원');
+            button.type = 'button';
+            button.disabled = true;
+          }
+        }
         detail.replaceChildren(section);
       }
 
@@ -277,7 +286,123 @@ export function createStudentView() {
       // 매 호출 새 DOM에 필터와 상세를 초기화하므로 제공 UI가 교체할 때 이전 기록이 남지 않습니다.
       return root;
     },
-    renderStatus() { return '학생 구현 대기: 기기·세션·알림과 연결 점검 상태를 구분하세요.'; },
+    renderStatus({ devices, sessions, notifications, diagnostics, mode }) {
+      const root = document.createElement('div');
+      function add(parent, tag, text) {
+        const element = document.createElement(tag);
+        if (text !== undefined) element.textContent = text;
+        parent.append(element);
+        return element;
+      }
+
+      // 전달된 메시지에도 명백한 인증 비밀 형태가 있으면 원문을 표시하지 않습니다.
+      const secretLike = /(?:Bearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|authorization|password|passwd|secret|(?:access|refresh|auth)[_ -]?token|token|비밀번호|토큰|인증키)\s*[:=]\s*\S+|(?:sk-(?:proj-|ant-|svcacct-)?|sb_secret_|gh[pousr]_)[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b)/i;
+      function safeText(value, fallback = '확인 불가') {
+        if (typeof value !== 'string' || !value.trim()) return fallback;
+        return secretLike.test(value) ? '민감정보가 포함되어 표시하지 않습니다' : value;
+      }
+      const deviceLabels = { compliant: '보안 기준 충족', noncompliant: '보안 기준 미충족', unknown: '확인 불가' };
+      const sessionLabels = { active: '활성', expired: '만료', revoked: '철회됨', unknown: '확인 불가' };
+      const modeLabels = { connected: '연결됨', demo: '예제 자료', disconnected: '연결 없음', unknown: '확인 불가' };
+      function stateText(labels, code) {
+        const known = Object.hasOwn(labels, code);
+        return (known ? labels[code] : '확인 불가') + '(' + (known ? code : 'unknown') + ')';
+      }
+      function showFailure(section, name, error, retry) {
+        const timeout = /timeout/i.test(error?.code ?? '') || /시간\s*초과|시간이 초과/.test(error?.message ?? '');
+        add(section, 'p', name + ' 조회 실패: ' +
+          (timeout ? '시간 초과 · ' : '') + safeText(error?.message, '오류 내용 확인 불가'));
+        if (error?.code === 'CONTRACT_MISMATCH') add(section, 'p', '응답 형식 확인 불가');
+        add(section, 'p', retry);
+      }
+
+      if (Object.hasOwn(modeLabels, mode)) add(root, 'p', '데이터 모드: ' + modeLabels[mode]);
+      const retry = '다시 시도는 위쪽 다시 불러오기 버튼을 직접 누르세요.';
+      function showList(title, input, scope, empty, text) {
+        const section = add(root, 'section');
+        add(section, 'h3', title);
+        add(section, 'p', scope);
+        if (Object.hasOwn(modeLabels, input.mode)) add(section, 'p', '데이터 모드: ' + modeLabels[input.mode]);
+        if (input.status === 'loading') add(section, 'p', '불러오는 중');
+        else if (input.status === 'error') showFailure(section, title, input.error, retry);
+        else if (input.status === 'ok' && Array.isArray(input.data)) {
+          if (input.data.length === 0) add(section, 'p', empty);
+          else {
+            const list = add(section, 'ul');
+            for (const row of input.data) add(list, 'li', text(row));
+          }
+        } else {
+          add(section, 'p', title + ' 확인 불가');
+          add(section, 'p', retry);
+        }
+      }
+      showList('등록 기기', devices, '본인에게 등록된 기기(최대 100개)', '등록된 기기가 없습니다',
+        device => safeText(device.label) + ' (ID: ' + safeText(device.id) + ') — ' + stateText(deviceLabels, device.status));
+      showList('현재 세션', sessions, '현재 검증된 연결 한 개만 표시합니다. 과거 세션 전체 목록이 아닙니다.', '현재 연결이 없습니다',
+        session => 'ID: ' + safeText(session.id) + ' — ' + stateText(sessionLabels, session.status));
+
+      const notices = add(root, 'section');
+      add(notices, 'h3', '알림');
+      if (!Array.isArray(notifications)) add(notices, 'p', '알림 확인 불가');
+      else if (notifications.length === 0) add(notices, 'p', '주의할 알림이 없습니다');
+      else {
+        const list = add(notices, 'ul');
+        for (const notice of notifications) {
+          add(list, 'li', '자료(resource): ' + safeText(notice.resource) +
+            ' · 코드(code): ' + safeText(notice.code) + ' · 메시지: ' + safeText(notice.message));
+        }
+      }
+
+      const diag = add(root, 'section');
+      add(diag, 'h3', '진단 정보');
+      if (Object.hasOwn(modeLabels, diagnostics.mode)) add(diag, 'p', '데이터 모드: ' + modeLabels[diagnostics.mode]);
+      let copyText = '';
+      if (diagnostics.status === 'idle') add(diag, 'p', '제공 화면의 도움정보 불러오기 버튼을 직접 누르세요.');
+      else if (diagnostics.status === 'loading') add(diag, 'p', '진단 정보를 불러오는 중');
+      else if (diagnostics.status === 'error') {
+        showFailure(diag, '진단 정보', diagnostics.error, '다시 시도는 제공 화면의 도움정보 불러오기 버튼을 직접 누르세요.');
+      } else if (diagnostics.status === 'ok') {
+        const data = diagnostics.data;
+        // 전체 응답을 직렬화하지 않고 허용된 여섯 개 필드만 구성합니다.
+        function safeField(value, pattern) {
+          return typeof value === 'string' && pattern.test(value) && !secretLike.test(value) ? value : '확인 불가';
+        }
+        const idPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
+        const timePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+        const fields = [
+          ['requestId', safeField(data?.requestId, idPattern)],
+          ['component', safeField(data?.component, idPattern)],
+          ['version', safeField(data?.version, idPattern)],
+          ['checkedAt', safeField(data?.checkedAt, timePattern)],
+          ['engine.mode', safeField(data?.engine?.mode, /^(connected|demo|disconnected|unknown)$/)],
+          ['engine.code', safeField(data?.engine?.code, idPattern)],
+        ];
+        if (fields.every(([, value]) => value === '확인 불가')) {
+          add(diag, 'p', '표시할 진단 정보가 없습니다. 확인 불가 상태입니다.');
+        } else {
+          copyText = fields.map(([name, value]) => name + ': ' + value).join('\n');
+          add(diag, 'pre', copyText);
+        }
+      } else add(diag, 'p', '진단 정보 확인 불가');
+
+      add(diag, 'p', '도움 요청에 사용할 안전한 진단 정보만 복사합니다. 자동으로 전송하지 않습니다.');
+      const copy = add(diag, 'button', '도움정보 복사');
+      copy.type = 'button';
+      copy.disabled = !copyText;
+      const result = add(diag, 'p', '');
+      result.setAttribute('role', 'status');
+      copy.addEventListener('click', async () => {
+        if (!copyText || copy.disabled) return;
+        try {
+          await navigator.clipboard.writeText(copyText);
+          result.textContent = '도움정보를 클립보드에 복사했습니다.';
+        } catch {
+          result.textContent = '클립보드 복사 실패: 위 진단 정보를 직접 선택해 Ctrl+C로 복사하세요.';
+        }
+      });
+      // 제공 UI가 새 입력으로 학생 영역을 교체하므로 이전 조회 오류나 복사 정보가 남지 않습니다.
+      return root;
+    },
     renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
     renderAiConnection() { return '학생 구현 대기: 모델 응답 점검과 실제 사건 설명을 구분하고 AI 오류·취소·수동 복구를 안내하세요.'; },
     renderExplanation() { return '학생 구현 대기: 선택한 사건의 근거·규칙·현재 상태와 AI 설명을 연결하세요. 제안은 자동 실행하지 않습니다.'; },
