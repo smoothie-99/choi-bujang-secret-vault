@@ -151,7 +151,132 @@ export function createStudentView() {
       add('판정 시각: ' + value(data?.checkedAt, '판정 시각 확인 불가'));
       return root;
     },
-    renderEvents() { return '학생 구현 대기: 본인 접속·XDR 기록을 연결하세요.'; },
+    renderEvents({ status, mode, data, error }) {
+      const root = document.createElement('div');
+      function add(parent, tag, text) {
+        const element = document.createElement(tag);
+        if (text !== undefined) element.textContent = text;
+        parent.append(element);
+        return element;
+      }
+      const modeLabels = { demo: '예제 자료', disconnected: '연결 없음', unknown: '확인 불가' };
+      const kinds = { access: '접속 기록', xdr: 'XDR 경보' };
+      const accessLabels = { allowed: '접근 허용', denied: '접근 거부', unknown: '확인 불가' };
+      const sessionLabels = { active: '활성', expired: '만료', revoked: '철회됨', unknown: '확인 불가' };
+      const deviceLabels = { compliant: '보안 기준 충족', noncompliant: '보안 기준 미충족', unknown: '확인 불가' };
+      function stateText(labels, code) {
+        const known = Object.hasOwn(labels, code);
+        return (known ? labels[code] : '확인 불가') + '(' + (known ? code : 'unknown') + ')';
+      }
+      function appText(appId) {
+        return appId || '앱 확인 불가';
+      }
+
+      if (Object.hasOwn(modeLabels, mode)) add(root, 'p', '데이터 모드: ' + modeLabels[mode]);
+      if (status === 'loading') {
+        add(root, 'p', '기록을 불러오는 중');
+        return root;
+      }
+      if (status === 'error') {
+        add(root, 'p', '기록을 불러오지 못했습니다: ' + (error?.message || '오류 내용 확인 불가'));
+        if (error?.code === 'CONTRACT_MISMATCH') add(root, 'p', '확인 불가: 기록 응답 형식이 계약과 다릅니다.');
+        return root;
+      }
+      if (status !== 'ok' || !Array.isArray(data)) {
+        add(root, 'p', '기록 확인 불가');
+        return root;
+      }
+
+      // 서버가 전달한 본인 범위의 기록만 사용합니다. 새 조회나 탐지, 조치를 수행하지 않습니다.
+      add(root, 'p', '본인의 최근 보안 기록(최대 40건) · XDR은 저장된 경보입니다.');
+      if (data.length === 0) {
+        add(root, 'p', '표시할 기록이 없습니다');
+        return root;
+      }
+
+      const events = [...data].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+      const controls = add(root, 'div');
+      function filter(name, values, format) {
+        const label = add(controls, 'label', name + ' ');
+        const select = add(label, 'select');
+        select.setAttribute('aria-label', name);
+        const all = add(select, 'option', '전체');
+        all.value = 'all';
+        for (const value of new Set(values)) {
+          const option = add(select, 'option', format(value));
+          option.value = value;
+        }
+        select.selectedIndex = 0;
+        return select;
+      }
+      const kindFilter = filter('기록 종류', events.map(event => event.kind), value => stateText(kinds, value));
+      const appFilter = filter('업무 앱', events.map(event => event.appId ?? ''), appText);
+      const accessFilter = filter('접속 상태', events.map(event => event.state.access), value => stateText(accessLabels, value));
+      const count = add(root, 'p');
+      const list = add(root, 'ul');
+      const detail = add(root, 'div');
+
+      function showDetail(event) {
+        const section = document.createElement('section');
+        section.setAttribute('data-student-event-detail', event.id);
+        add(section, 'h3', event.id + ' 상세');
+        add(section, 'p', '사건 ID: ' + event.id);
+        add(section, 'p', '업무 앱: ' + appText(event.appId));
+        add(section, 'p', '시각: ' + event.at);
+        add(section, 'p', '종류: ' + stateText(kinds, event.kind));
+        add(section, 'p', '요약: ' + event.summary);
+        function entries(title, rows) {
+          add(section, 'h4', title);
+          if (rows.length === 0) {
+            add(section, 'p', '없음');
+          } else {
+            const items = add(section, 'ul');
+            for (const row of rows) add(items, 'li', 'ID: ' + row.id + ' — ' + row.text);
+          }
+        }
+        entries('근거', event.evidence);
+        entries('규칙', event.rules);
+        add(section, 'h4', '기록 상태');
+        add(section, 'p', '접속 상태: ' + stateText(accessLabels, event.state.access));
+        add(section, 'p', '세션 상태: ' + stateText(sessionLabels, event.state.session));
+        add(section, 'p', '기기 상태: ' + stateText(deviceLabels, event.state.device));
+        detail.replaceChildren(section);
+      }
+
+      function matches(select, value) {
+        // 첫 옵션의 값은 all이며, 실제 앱 ID가 all이어도 별도 항목으로 선택할 수 있습니다.
+        return select.selectedIndex === 0 || select.value === value;
+      }
+      function drawList() {
+        const filtered = events.filter(event =>
+          matches(kindFilter, event.kind) &&
+          matches(appFilter, event.appId ?? '') &&
+          matches(accessFilter, event.state.access));
+        count.textContent = '표시 ' + filtered.length + '건 / 받은 기록 ' + events.length + '건';
+        list.replaceChildren();
+        detail.replaceChildren();
+        if (filtered.length === 0) {
+          add(list, 'li', '필터 조건에 맞는 기록이 없습니다');
+          return;
+        }
+        for (const event of filtered) {
+          const row = add(list, 'li');
+          row.setAttribute('data-student-event-id', event.id);
+          add(row, 'p', '사건 ID: ' + event.id + ' · 시각: ' + event.at);
+          add(row, 'p', '종류: ' + stateText(kinds, event.kind) + ' · 업무 앱: ' + appText(event.appId));
+          add(row, 'p', '접속 상태: ' + stateText(accessLabels, event.state.access));
+          add(row, 'p', '요약: ' + event.summary);
+          const button = add(row, 'button', event.id + ' 상세');
+          button.type = 'button';
+          button.addEventListener('click', () => showDetail(event));
+        }
+      }
+
+      for (const select of [kindFilter, appFilter, accessFilter]) select.addEventListener('change', drawList);
+      drawList();
+      // 매 호출 새 DOM에 필터와 상세를 초기화하므로 제공 UI가 교체할 때 이전 기록이 남지 않습니다.
+      return root;
+    },
     renderStatus() { return '학생 구현 대기: 기기·세션·알림과 연결 점검 상태를 구분하세요.'; },
     renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
     renderAiConnection() { return '학생 구현 대기: 모델 응답 점검과 실제 사건 설명을 구분하고 AI 오류·취소·수동 복구를 안내하세요.'; },
