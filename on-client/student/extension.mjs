@@ -441,7 +441,113 @@ export function createStudentView() {
       // 제공 UI가 새 입력으로 학생 영역을 교체하므로 이전 조회 오류나 복사 정보가 남지 않습니다.
       return root;
     },
-    renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
+    renderVulnerabilities({ status, mode, data, error }) {
+      // 제공 화면이 검증한 최신 조회 결과를 표시합니다. 학생 코드에서는 외부 조회나 재요청을 하지 않습니다.
+      const root = document.createElement('div');
+      function add(parent, tag, text) {
+        const node = document.createElement(tag);
+        if (text !== undefined) node.textContent = text;
+        parent.append(node);
+        return node;
+      }
+      const secret = /(?:Bearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|authorization|password|token|비밀번호|토큰)\s*[:=]\s*\S+|(?:sk-(?:proj-|ant-|svcacct-)?|sb_secret_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b)/i;
+      const safeText = value => typeof value === 'string' && value.trim().length > 0
+        && !secret.test(value) && !/[\u0000-\u001f\u007f]/.test(value);
+      const modeLabels = { demo: '예제 자료', disconnected: '연결 없음', unknown: '확인 불가' };
+      if (Object.hasOwn(modeLabels, mode)) add(root, 'p', '데이터 모드: ' + modeLabels[mode]);
+      if (status === 'idle') {
+        add(root, 'p', '아직 조회 전(idle). 제공 화면의 「설치 패키지 조회」를 누르세요.');
+        return root;
+      }
+      if (status === 'loading') {
+        add(root, 'p', '설치 패키지와 취약점 정보 조회 중(loading)');
+        return root;
+      }
+      if (status === 'error') {
+        add(root, 'p', '조회 실패(error): ' + (safeText(error?.message) ? error.message : '조회 결과를 확인할 수 없습니다.'));
+        if (safeText(error?.code) && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)) add(root, 'p', '오류 코드: ' + error.code);
+        add(root, 'p', '이전 조회 결과는 현재 결과가 아닙니다. 필요하면 제공 화면에서 「설치 패키지 조회」를 직접 다시 누르세요.');
+        return root;
+      }
+
+      const scanLabels = {
+        complete: '모두 조회(complete)',
+        partial: '일부 조회 실패(partial). 이미 확인한 취약점은 유지하며 전체 조회 결과는 확인할 수 없습니다.',
+        not_checked: '아직 조회 안 함(not_checked). 승인된 공개 조회 대상이 없습니다.',
+        not_configured: '조회 준비 미완료(not_configured). 조회 대상 프로젝트 설정이 필요합니다.',
+        unverifiable: 'lock 파일 확인 불가(unverifiable). 설치 목록을 확인할 수 없습니다.',
+      };
+      if (status !== 'ok' || !Object.hasOwn(scanLabels, data?.status) || !Array.isArray(data.packages)) {
+        add(root, 'p', '조회 결과 확인 불가: 응답 형식이 맞지 않습니다. 필요하면 직접 다시 조회하세요.');
+        return root;
+      }
+      add(root, 'p', scanLabels[data.status]);
+      if (Number.isSafeInteger(data.lockfileVersion)) add(root, 'p', '잠금 파일 버전(lockfileVersion): ' + data.lockfileVersion);
+      if (safeText(data.lockfileHash)) add(root, 'p', '잠금 파일 해시(lockfileHash): ' + data.lockfileHash);
+      if (safeText(data.checkedAt)) add(root, 'p', '전체 조회 시각(checkedAt): ' + data.checkedAt);
+      if (data.lockfileVersion != null) add(root, 'p', '설치 목록 원천: package-lock.json과 설치된 node_modules의 메타데이터 대조 결과');
+      if (['not_checked', 'not_configured', 'unverifiable'].includes(data.status)) {
+        add(root, 'p', '조회하지 못한 자료로 취약점 유무를 판단할 수 없습니다.');
+        return root;
+      }
+      if (data.packages.length === 0) {
+        add(root, 'p', '표시할 패키지 조회 결과가 없습니다. 전체 안전성을 보장하는 결과가 아닙니다.');
+        return root;
+      }
+
+      const packageLabels = {
+        known_vulnerabilities: '알려진 항목 있음(known_vulnerabilities)',
+        none_found: '조회 범위에서 알려진 항목 없음(none_found)',
+        unverifiable: '조회 확인 불가(unverifiable)',
+      };
+      // 실제 설치 버전만 표시하며 ^, ~, *, 범위 문자열은 설치 버전으로 사용하지 않습니다.
+      const exactVersion = value => safeText(value) && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value)
+        && !value.split('+')[0].split('-').slice(1).join('-').split('.').some(part => /^0\d+$/.test(part));
+      const table = add(root, 'table');
+      const header = add(add(table, 'thead'), 'tr');
+      for (const label of ['패키지', '설치 버전', '조회 상태', '출처', '패키지 조회 시각', '취약점 ID 및 수정 시각']) {
+        add(header, 'th', label).setAttribute('scope', 'col');
+      }
+      const body = add(table, 'tbody');
+      for (const pkg of data.packages) {
+        if (!safeText(pkg?.name) || !exactVersion(pkg.version)) {
+          add(root, 'p', '패키지 이름 또는 정확한 설치 버전 확인 불가: 해당 행을 표시하지 않습니다.');
+          continue;
+        }
+        const row = add(body, 'tr');
+        row.setAttribute('data-student-package-name', pkg.name);
+        row.setAttribute('data-student-package-version', pkg.version);
+        add(row, 'td', pkg.name);
+        add(row, 'td', pkg.version);
+        const findings = Array.isArray(pkg.vulnerabilities) ? pkg.vulnerabilities : [];
+        let packageStatus = Object.hasOwn(packageLabels, pkg.status) ? packageLabels[pkg.status] : packageLabels.unverifiable;
+        if (!Array.isArray(pkg.vulnerabilities) || (pkg.status === 'none_found' && findings.length > 0)
+          || (pkg.status === 'known_vulnerabilities' && findings.length === 0)) {
+          packageStatus = packageLabels.unverifiable;
+        }
+        if (pkg.status === 'unverifiable' && findings.length > 0) {
+          packageStatus = '일부 확인·전체 조회 확인 불가(unverifiable)';
+        }
+        add(row, 'td', packageStatus);
+        add(row, 'td', safeText(pkg.source) ? pkg.source : '출처 확인 불가');
+        add(row, 'td', safeText(pkg.checkedAt) ? pkg.checkedAt : '조회 시각 확인 불가');
+        const cell = add(row, 'td');
+        if (findings.length > 0) {
+          const list = add(cell, 'ul');
+          for (const finding of findings) {
+            add(list, 'li', (safeText(finding?.id) ? finding.id : 'ID 확인 불가') + ' — 수정 시각(modified): '
+              + (safeText(finding?.modified) ? finding.modified : '확인 불가'));
+          }
+        } else if (pkg.status === 'none_found' && Array.isArray(pkg.vulnerabilities)) {
+          cell.textContent = '조회 범위에서 알려진 항목 없음';
+        } else {
+          cell.textContent = '확인된 취약점 ID 없음 · 결과 확인 불가';
+        }
+      }
+      add(root, 'p', 'OSV의 알려진 취약점 조회 범위와 조회 시점에 한정된 결과입니다. 알려진 항목이 없다는 것이 패키지 또는 앱 전체가 안전하다는 보장은 아닙니다.');
+      // 매 호출마다 현재 입력으로 새 DOM을 반환하므로 이전 해시·버전·취약점 표가 남지 않습니다.
+      return root;
+    },
     renderAiConnection({ status, mode, data, error, checkedAt, explanationAccepted }) {
       const root = document.createElement('div');
       function add(text) {
