@@ -604,6 +604,102 @@ export function createStudentView() {
       add('AI 설명 또는 제안만으로 보안 조치가 실행되지 않습니다. 현재 미실행 상태입니다.');
       return root;
     },
-    renderAction() { return '학생 구현 대기: 현재 사건·조치·실제 대상·사람 확인·ACK와 원천 효과·unknown을 구분하세요.'; },
+    renderAction({ status, event, actionId, target, receipt, observation, message, confirmationExpiresAt, error }) {
+      // 제공 화면에서 검증되어 전달된 현재 상태만 표시합니다. 요청·확인 티켓·실행 버튼은 다루지 않습니다.
+      const root = document.createElement('div');
+      function add(text) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        root.append(p);
+      }
+      const secret = /(?:Bearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|authorization|password|token|비밀번호|토큰)\s*[:=]\s*\S+|(?:sk-(?:proj-|ant-|svcacct-)?|sb_secret_|gh[pousr]_|github_pat_|ac-on-)[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b)/i;
+      const safeText = value => typeof value === 'string' && value.trim().length > 0
+        && !secret.test(value) && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value);
+      const safeId = value => safeText(value) && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(value)
+        && !/^(?:sk-|sb_secret_|gh[pousr]_|github_pat_|eyJ|ac-on-)/i.test(value);
+      const safeTime = value => safeText(value) && Number.isFinite(Date.parse(value));
+      const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
+      const labels = {
+        idle: '아직 미실행(idle)',
+        loading: '조치 준비 또는 연동 시스템 결과 조회 중(loading). 결과는 아직 확인되지 않았습니다.',
+        prepared: '준비됨·미실행(prepared). 아직 사람 확인이 필요합니다.',
+        executing: '서버에 전달 중(executing). 결과는 아직 확인되지 않았습니다.',
+        pending: '서버 접수·처리 중(pending). 접수 응답(ACK)은 실제 효과가 아닙니다. 결과는 아직 확인되지 않았습니다.',
+        denied: '연동 시스템 거절(denied)',
+        failed: '연동 시스템 처리 실패(failed)',
+        unknown: '결과 불명(unknown). 성공이나 효과 없음으로 판단하지 마세요.',
+        expired: '확인 기한 지남(expired). 제공 화면에서 조치를 다시 준비하세요.',
+        error: '요청 처리 안 됨(error)',
+      };
+      const recheck = '조치를 다시 집행하지 말고 제공 화면의 「원천 결과만 재조회」(연동 시스템 결과만 재조회)로 결과만 확인하세요.';
+
+      // 초기화 또는 취소 후 이전 대상·요청·관측 정보는 표시하지 않습니다.
+      if (status === 'idle') {
+        add(labels.idle);
+        add('AI 제안만으로 조치가 실행되지 않습니다. 지원 조치가 없는 사건은 조치 준비 버튼이 없는 것이 정상입니다.');
+        add('조치 화면 취소는 이미 서버에 전달된 조치의 효과를 되돌리지 않습니다.');
+        return root;
+      }
+
+      // 서버 영수증이 현재 사건·조치와 다르면 현재 요청의 결과로 해석하지 않습니다.
+      const mismatched = receipt != null && (
+        (receipt.eventId != null && receipt.eventId !== event?.id) ||
+        (receipt.actionId != null && receipt.actionId !== actionId)
+      );
+      const observed = status === 'succeeded' && !mismatched && receipt?.superseded !== true
+        && observation?.effectApplied === true && safeTime(observation.observedAt) && safeId(receipt?.receiptId);
+      const displayStatus = mismatched || receipt?.superseded === true ||
+        (status === 'succeeded' && !observed) || (status !== 'succeeded' && !Object.hasOwn(labels, status))
+        ? 'unknown' : status;
+
+      if (displayStatus === 'succeeded') {
+        add('효과 확인(succeeded)');
+        add('관측 시각: ' + observation.observedAt);
+        add('effectApplied: true');
+      } else {
+        add(labels[displayStatus]);
+      }
+      if (displayStatus === 'unknown') {
+        if (mismatched) add('현재 사건·조치와 영수증 정보가 일치하지 않습니다.');
+        else if (receipt?.superseded === true) add('이전 조회는 최신 결과를 대신하지 않습니다(superseded).');
+        else if (status === 'succeeded') add('서버 상태(succeeded)와 실제 효과 관측 또는 영수증을 함께 확인할 수 없습니다.');
+        add(recheck);
+      }
+
+      // 현재 입력에서 받은 공개 식별자만 표시하고, 다른 사건의 영수증은 연결하지 않습니다.
+      if (safeId(event?.id)) {
+        root.setAttribute('data-student-action-event', event.id);
+        add('사건 ID: ' + event.id);
+      }
+      if (Array.isArray(event?.evidence)) {
+        const ids = event.evidence.map(row => row?.id).filter(safeId);
+        if (ids.length) add('근거 ID: ' + ids.join(', '));
+      }
+      if (safeId(actionId)) add('조치 ID(actionId): ' + actionId);
+      if (safeId(target?.id)) add('실제 대상 ID(target.id): ' + target.id);
+      if (positiveInteger(target?.generation)) add('대상 세대(generation): ' + target.generation);
+      if (!mismatched && receipt) {
+        if (safeId(receipt.requestId)) {
+          root.setAttribute('data-student-action-request', receipt.requestId);
+          add('요청 ID(requestId): ' + receipt.requestId);
+        }
+        if (safeId(receipt.receiptId)) add('영수증 ID(receiptId): ' + receipt.receiptId);
+        if (positiveInteger(receipt.version)) add('결과 버전(version): ' + receipt.version);
+        if (receipt.replayed === true) add('기존 요청의 응답(replayed: true)입니다. 새 집행을 뜻하지 않습니다.');
+      }
+      if (displayStatus === 'prepared') {
+        if (safeTime(confirmationExpiresAt)) add('사람 확인 기한(confirmationExpiresAt): ' + confirmationExpiresAt);
+        else add('사람 확인 기한: 확인 불가');
+        add('실제 대상과 확인 기한을 검토한 뒤 제공 화면의 「대상과 조치를 확인했으며 집행합니다」 버튼으로 사람이 직접 확인해야 합니다.');
+      }
+      if (['denied', 'failed', 'error', 'expired', 'unknown'].includes(displayStatus)) {
+        if (safeText(message) && ['denied', 'failed'].includes(displayStatus)) add('서버 안내: ' + message);
+        if (safeText(error?.code) && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.code)) add('오류 코드: ' + error.code);
+        if (safeText(error?.message)) add('오류 메시지: ' + error.message);
+        else if (displayStatus === 'error') add('오류 원인 확인 불가');
+      }
+      if (displayStatus === 'pending') add('현재 결과 확인은 제공 화면의 「원천 결과만 재조회」를 사용하세요.');
+      return root;
+    },
   };
 }
