@@ -398,3 +398,15 @@ Vercel Deployments에서 해당 커밋의 배포를 선택하고 Visit을 누릅
 [AGENTS.md](AGENTS.md)를 먼저 읽히고 한 번에 한 제작 단위만 요청하세요. 2단계부터는 자료 보호를 구현할 때 `public/data.json`을 복사하는 1단계 빌드 흐름도 함께 바꿔야 합니다. 3단계 이후의 로그인, 허용 경로, 5단계의 원본 API 주소, 6단계 이후 정책 규칙은 해당 단계 원고와 계약에 맞춰 추가합니다. 비밀번호·토큰·서버 전용 키·실제 학생 기록을 코드, Git, 제출 묶음에 넣지 않습니다.
 
 `src/decider.mjs`와 `src/detect.mjs`의 로컬 시험은 반 엔진이나 운영 심판의 결과가 아닙니다. 1단계 이후 제출 묶음 계약 `aleph.defense.submission.v2`는 `scripts/bundle.mjs`에 남아 있으며, 코딩 도구가 해당 단계의 최신 배포 주소와 Git 원격을 맞춘 뒤 사용합니다.
+
+
+## 케셰브(Keshev) · 21단계 학생 안내
+
+케셰브는 같은 저장소의 `on-client/`에서 실행하는 로컬 보안 Agent입니다. 사용자·기기·세션, 업무 앱 접근 판정, 본인 접속/XDR 기록과 상세, 알림·도움정보, AI 연결과 근거 설명, 조치 상태, 정확한 설치 버전의 OSV 조회 결과를 표시합니다. 기존 1~12단계 자료실·판정기·XDR 파일과 기록은 유지합니다.
+
+- **버전 및 환경:** 시작 틀 0.2.22, Windows PowerShell, Node.js 24.19.0 권장(실행 도구는 22~24 허용), npm·Git·브라우저. `on-client/package.json`에는 외부 npm 의존성이 없고 앱 자체의 lock 파일은 없습니다. 루트의 package-lock.json은 기존 프로젝트용입니다.
+- **구성:** 브라우저(`on-client/public/index.html`, `on-client/public/app.js`) → 로컬 서버(`on-client/src/server.mjs`) → 제공 SDP 호스트·AI 게이트웨이·OSV 조회 모듈. 검증된 데이터는 `on-client/student/extension.mjs`의 학생 표시 함수로 전달됩니다. 원격 시스템의 인증·권한·집행은 제공 영역입니다.
+- **실행:** Git 최상위에서 `cd on-client` 후 `node --version`, `npm run check`, `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start-alekov.ps1` 순서로 확인합니다. 브라우저 주소창에 `http://127.0.0.1:5189/`를 직접 입력합니다.
+- **지원 범위:** 13~20단계 학생 화면 구현 및 제공 데이터 표시 검증. 기본 SDP 연결 없음, 미설정 OSV, 실제 AI 설명 및 보안 조치 집행, 새 PC 전체 재현은 운영 지원 또는 추가 검증이 필요한 부분(UNV)입니다. 예제 자료나 모의 테스트는 실제 운영 연결 성공을 뜻하지 않습니다.
+
+설치·실행·종료 및 재실행, Mermaid 구성도, 제공/학생 코드 경계, 오류별 해결, 실제 확인과 미확인 기록 및 제출 절차는 **[케셰브 학생용 실행 설명서](on-client/docs/STUDENT_RUNBOOK.md)**를 참고하세요. 현재는 검증 중인 버전이며 v1.0 완성으로 표시하지 않습니다.
