@@ -500,31 +500,108 @@ export function createStudentView() {
       return root;
     },
     renderExplanation({ event, explanation, checkedAt }) {
+      // 호출마다 새 DOM을 생성하고, 제공 화면은 이전 DOM을 교체합니다.
       const root = document.createElement('div');
-      function add(text) {
-        const line = document.createElement('p');
+      function add(text, tag = 'p') {
+        const line = document.createElement(tag);
         line.textContent = text;
         root.append(line);
       }
-      if (explanation?.status === 'idle') {
-        add('사건 설명 요청 전. 보안 기록에서 사건의 AI 설명을 별도로 요청하세요.');
-      } else if (explanation?.status === 'loading') {
-        add('AI 사건 설명을 요청하는 중');
-      } else if (explanation?.status === 'ok' &&
-        typeof event?.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(event.id) &&
-        !/^(?:sk-(?:proj-|ant-)?|sb_secret_|gh[pousr]_|github_pat_|eyJ)/i.test(event.id) &&
-        typeof explanation.data?.summary === 'string' && explanation.data.summary.trim() &&
-        !/(?:Bearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|authorization|password|token|비밀번호|토큰)\s*[:=]\s*\S+|(?:sk-(?:proj-|ant-)?|sb_secret_|gh[pousr]_)[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b)/i.test(explanation.data.summary)) {
-        root.setAttribute('data-student-explanation-event', event.id);
-        if (explanation.mode === 'demo') add('예제 자료 · 실제 게이트 설명 아님');
-        add('사건 ID: ' + event.id);
-        add('AI 사건 설명: ' + explanation.data.summary);
-        add('조치가 실행된 것은 아닙니다.');
-      } else {
-        const failure = safeAiError(explanation?.error);
-        add('AI 설명 실패 또는 확인 불가 · ' + failure.code + ': ' + failure.message);
-        add('보안 기록은 그대로 유지됩니다. AI 설명은 사용자가 다시 요청할 수 있습니다.');
+      function fail(reason, error) {
+        const failure = safeAiError(error);
+        add('AI 설명 실패 또는 확인 불가: ' + failure.code + ' — ' + failure.message);
+        if (reason) add(reason);
+        add('사용할 수 없는 설명입니다. 보안 기록은 그대로 유지됩니다.');
+        return root;
       }
+
+      // 입력 검증 실패 시 제공 화면이 event를 null로 전달할 수 있으므로 오류가 우선입니다.
+      if (explanation?.status === 'error') {
+        const code = explanation.error?.code;
+        const reason = code === 'ON_AI_INVALID_INPUT'
+          ? '사건의 근거 또는 규칙 부족·입력 오류로 설명할 수 없습니다.'
+          : code === 'ON_AI_INVALID_OUTPUT'
+            ? '현재 사건의 근거 불일치, 지원하지 않는 조치 또는 실행되었다는 응답 등은 사용할 수 없습니다.'
+            : '';
+        return fail(reason, explanation.error);
+      }
+      if (!event) {
+        add('보안 기록에서 기록을 먼저 고르세요.');
+        return root;
+      }
+      if (explanation?.status === 'loading') {
+        add('AI 사건 설명을 요청하는 중');
+        return root;
+      }
+      if (explanation?.status === 'idle') {
+        add('사건 설명 요청 전. 보안 기록에서 AI 설명을 요청하세요.');
+        return root;
+      }
+      if (explanation?.status !== 'ok') return fail('설명 결과를 확인할 수 없습니다.', explanation?.error);
+
+      // 제공 화면도 결과를 검증하지만, 학생 화면에서도 현재 기록과 근거를 대조합니다.
+      const secret = /(?:Bearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|authorization|password|token|비밀번호|토큰)\s*[:=]\s*\S+|(?:sk-(?:proj-|ant-|svcacct-)?|sb_secret_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b)/i;
+      const safeText = value => typeof value === 'string' && value.trim().length > 0
+        && !secret.test(value) && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value);
+      const safeId = value => safeText(value) && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(value)
+        && !/^(?:sk-|sb_secret_|gh[pousr]_|github_pat_|eyJ)/i.test(value);
+      const validRows = rows => Array.isArray(rows) && rows.length > 0
+        && rows.every(row => safeId(row?.id) && safeText(row.text))
+        && new Set(rows.map(row => row.id)).size === rows.length;
+      const invalidInput = { code: 'ON_AI_INVALID_INPUT' };
+      const invalidOutput = { code: 'ON_AI_INVALID_OUTPUT' };
+      if (!safeId(event.id) || !validRows(event.evidence) || !validRows(event.rules)) {
+        return fail('현재 사건의 근거 또는 규칙 부족·입력 오류로 설명할 수 없습니다.', invalidInput);
+      }
+      const x = explanation.data;
+      const evidenceById = new Map(event.evidence.map(row => [row.id, row.text]));
+      const validRefs = ids => Array.isArray(ids) && ids.length > 0
+        && new Set(ids).size === ids.length && ids.every(id => evidenceById.has(id));
+      if (!validRefs(x?.evidenceIds) || x.evidenceIds.length !== evidenceById.size) {
+        return fail('근거가 맞지 않습니다. 현재 사건의 근거 ID가 누락되었거나 일치하지 않아 설명을 사용할 수 없습니다.', invalidOutput);
+      }
+      if (x.executed !== false || x.requiresHumanConfirmation !== true) {
+        return fail('이미 실행했다고 답했거나 사람 확인이 필요한 미실행 상태를 확인할 수 없는 설명은 사용할 수 없습니다.', invalidOutput);
+      }
+      if (!safeText(x.summary) || !Array.isArray(event.supportedActions)
+        || !Array.isArray(x.proposals) || !x.proposals.every(proposal =>
+          safeId(proposal?.action) && event.supportedActions.includes(proposal.action)
+          && safeText(proposal.reason) && validRefs(proposal.evidenceIds))) {
+        return fail('설명 또는 조치 제안의 형식·근거·지원 여부가 맞지 않습니다.', invalidOutput);
+      }
+
+      // 성공 표식은 모든 검증을 마친 설명에만 붙입니다.
+      root.setAttribute('data-student-explanation-event', event.id);
+      add('AI 설명(참고용)', 'h3');
+      if (explanation.mode === 'demo') add('예제 자료 · 실제 게이트 설명 아님');
+      add('사건 ID: ' + event.id);
+      add(x.summary);
+      add('AI 요약은 해석입니다. 사실 판단은 기록의 근거와 연동 시스템의 상태를 기준으로 하세요.');
+
+      add('인용한 근거', 'h4');
+      for (const id of x.evidenceIds) add(id + ' — ' + evidenceById.get(id));
+      add('현재 규칙', 'h4');
+      for (const rule of event.rules) add(rule.id + ' — ' + rule.text);
+
+      add('확인 불가 상태', 'h4');
+      const stateFields = [['access', '접속'], ['session', '세션'], ['device', '기기']];
+      const unknownStates = stateFields.filter(([key]) => event.state?.[key] === 'unknown');
+      if (unknownStates.length === 0) add('없음');
+      for (const [, label] of unknownStates) add(label + ': 확인 불가(unknown)');
+
+      add('조치 제안', 'h4');
+      if (x.proposals.length === 0) {
+        add(event.supportedActions.length === 0
+          ? '연동 시스템이 지원하는 조치가 없어 제안이 없습니다(정상).'
+          : 'AI가 제안한 조치가 없습니다.');
+      } else {
+        for (const proposal of x.proposals) {
+          add(proposal.action + ' — ' + proposal.reason);
+          add('제안 근거 ID: ' + proposal.evidenceIds.join(', '));
+          add('사람 확인이 필요하며 아직 실행되지 않았습니다.');
+        }
+      }
+      add('AI 설명 또는 제안만으로 보안 조치가 실행되지 않습니다. 현재 미실행 상태입니다.');
       return root;
     },
     renderAction() { return '학생 구현 대기: 현재 사건·조치·실제 대상·사람 확인·ACK와 원천 효과·unknown을 구분하세요.'; },
